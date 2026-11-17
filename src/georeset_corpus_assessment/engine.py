@@ -1,86 +1,59 @@
-"""Transformers adapter. Runs on a GPU node only, so unit coverage excludes it."""
+"""vLLM adapter. Runs on a GPU node only, so unit coverage excludes the engine."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.pipeline import Generation
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
-MICRO_BATCH = 24
+GPU_MEMORY_UTILIZATION = 0.90
+LARGE_GPU_MIB = 70_000
+MEDIUM_GPU_MIB = 35_000
 
 
-class TransformersEngine:  # pragma: no cover
-    """Greedy chat generation with Hugging Face transformers, in bfloat16."""
+def max_num_seqs(memory_mib: int) -> int:
+    """Return how many sequences to decode at once on a GPU of this size."""
+    if memory_mib >= LARGE_GPU_MIB:
+        return 1024
+    if memory_mib >= MEDIUM_GPU_MIB:
+        return 512
+    return 256
 
-    def __init__(self, model_id: str, revision: str, max_new_tokens: int) -> None:
-        """Load the model and tokenizer at a pinned revision."""
-        import torch  # noqa: PLC0415  # ty: ignore[import-not-found]
-        from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: PLC0415  # ty: ignore[import-not-found]
 
-        self._torch = torch
-        self._tokenizer = AutoTokenizer.from_pretrained(
-            model_id,
-            revision=revision,
-            trust_remote_code=True,
-            padding_side="left",
+class VllmEngine:  # pragma: no cover
+    """Greedy chat generation with vLLM, from a local copy of the model."""
+
+    def __init__(self, model_dir: Path, memory_mib: int) -> None:
+        """Load the model once; the prompts share their legend prefix in the cache."""
+        from vllm import LLM, SamplingParams  # noqa: PLC0415  # ty: ignore[import-not-found]
+
+        self._llm = LLM(
+            model=str(model_dir),
+            dtype=settings.DTYPE,
+            max_model_len=settings.MAX_MODEL_LEN,
+            max_num_seqs=max_num_seqs(memory_mib),
+            gpu_memory_utilization=GPU_MEMORY_UTILIZATION,
+            enable_prefix_caching=True,
+            seed=0,
         )
-        if self._tokenizer.pad_token is None:
-            self._tokenizer.pad_token = self._tokenizer.eos_token
-        self._model = AutoModelForCausalLM.from_pretrained(
-            model_id,
-            revision=revision,
-            trust_remote_code=True,
-            dtype=torch.bfloat16,
-        ).to("cuda")
-        self._model.eval()
-        self._max_new_tokens = max_new_tokens
+        self._params = SamplingParams(
+            temperature=0.0,
+            repetition_penalty=settings.REPETITION_PENALTY,
+            max_tokens=settings.MAX_NEW_TOKENS,
+        )
 
     def generate(self, prompts: Sequence[list[dict[str, str]]]) -> list[Generation]:
-        """Answer each chat prompt, in micro-batches, greedily."""
-        generations: list[Generation] = []
-        for start in range(0, len(prompts), MICRO_BATCH):
-            generations.extend(
-                self._generate_batch(prompts[start : start + MICRO_BATCH])
-            )
-        return generations
-
-    def _generate_batch(
-        self, prompts: Sequence[list[dict[str, str]]]
-    ) -> list[Generation]:
-        texts = [
-            self._tokenizer.apply_chat_template(
-                list(prompt),
-                add_generation_prompt=True,
-                tokenize=False,
-            )
-            for prompt in prompts
-        ]
-        inputs = self._tokenizer(texts, return_tensors="pt", padding=True).to("cuda")
-        with self._torch.no_grad():
-            output = self._model.generate(
-                **inputs,
-                max_new_tokens=self._max_new_tokens,
-                do_sample=False,
-                pad_token_id=self._tokenizer.pad_token_id,
-            )
-        new_tokens = output[:, inputs["input_ids"].shape[1] :]
-        texts_out = self._tokenizer.batch_decode(new_tokens, skip_special_tokens=True)
+        """Answer every chat prompt greedily, in the input order."""
+        outputs = self._llm.chat(list(prompts), self._params, use_tqdm=False)
         return [
             Generation(
-                text=text,
-                finish_reason=finish_reason(
-                    tokens, self._max_new_tokens, self._tokenizer.eos_token_id
-                ),
+                text=output.outputs[0].text,
+                finish_reason=str(output.outputs[0].finish_reason),
             )
-            for text, tokens in zip(texts_out, new_tokens.tolist(), strict=True)
+            for output in outputs
         ]
-
-
-def finish_reason(tokens: list[int], limit: int, eos_token_id: int | None) -> str:
-    """Return "stop" when the model ended, or "length" when it hit the limit."""
-    if eos_token_id is not None and eos_token_id in tokens:
-        return "stop"
-    return "length" if len(tokens) >= limit else "stop"

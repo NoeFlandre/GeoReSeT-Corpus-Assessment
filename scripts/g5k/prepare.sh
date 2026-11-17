@@ -1,21 +1,57 @@
 #!/usr/bin/env bash
-# OAR job step for building the evaluation pool in small pieces.
-# Usage:
-#   prepare.sh <work_dir> labels
-#   prepare.sh <work_dir> part <index> <parts>
-#   prepare.sh <work_dir> merge <parts>
-# Hugging Face downloads go to node-local /tmp so the home quota is not used.
+# OAR CPU job on the home site, run once (rerun after a lockfile or model change):
+#   oarsub -q abaca -p gpu_count=0 -l core=16,walltime=4:00 -n gr-prep \
+#     -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err "bash gr-eval/code/scripts/g5k/prepare.sh"
+# Builds the Python environment and packs it on ENV_SITE, downloads the model to
+# MODEL_SITE, and builds the sentence order and legend, copied to every site.
+# Each step is skipped when its READY fingerprint is current.
 set -euo pipefail
+source "$HOME/gr-eval/code/scripts/g5k/common.sh"
 
-WORK="${1:?usage: prepare.sh <work_dir> labels|part|merge ...}"
-STEP="${2:?usage: prepare.sh <work_dir> labels|part|merge ...}"
-export HF_HOME="/tmp/hf-georeset-${OAR_JOB_ID:-local}"
-cd "$HOME/GeoReSeT-Corpus-Assessment"
+B="/tmp/gr-prep-$OAR_JOB_ID"
+mkdir -p "$B/bin"
+trap 'rm -rf "$B"' EXIT
+curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
+  | env UV_INSTALL_DIR="$B/bin" UV_NO_MODIFY_PATH=1 sh -s -- -q
+export PATH="$B/bin:$PATH" UV_CACHE_DIR="$B/cache" UV_LINK_MODE=copy \
+  UV_PYTHON_PREFERENCE=only-system HF_HOME="$B/hf" UV_PROJECT_ENVIRONMENT="$B/venv"
+VENV="$B/venv"
+cd "$ROOT/code"
+uv sync --frozen --no-dev --no-install-project --extra gpu --python 3.13 -q
 
-case "$STEP" in
-  labels) .venv/bin/georeset prepare-labels --work "$WORK" ;;
-  part)   .venv/bin/georeset prepare-part --work "$WORK" --part "${3:?part index}" --parts "${4:?parts}" ;;
-  merge)  .venv/bin/georeset prepare-merge --work "$WORK" --parts "${3:?parts}" ;;
-  *) echo "unknown step: $STEP" >&2; exit 2 ;;
-esac
-rm -rf "$HF_HOME"
+setting() {
+  PYTHONPATH="$ROOT/code/src" "$VENV/bin/python" -c \
+    "from georeset_corpus_assessment import settings; print(settings.$1)"
+}
+
+# 1. Environment, packed on this site (ENV_SITE).
+ENV_PRINT="$(sha256sum uv.lock | cut -c1-16)"
+mkdir -p "$ROOT/env"
+if [ "$(cat "$ROOT/env/READY" 2>/dev/null)" != "$ENV_PRINT" ]; then
+  tar -C "$VENV" -cf - . | zstd -T0 -3 -q > "$ROOT/env/venv.tar.zst.tmp"
+  mv "$ROOT/env/venv.tar.zst.tmp" "$ROOT/env/venv.tar.zst"
+  echo "$ENV_PRINT" > "$ROOT/env/READY"
+fi
+
+# 2. Model, stored on MODEL_SITE only.
+MODEL_ID="$(setting MODEL_ID)"
+MODEL_REV="$(setting MODEL_REVISION)"
+MODEL_PRINT="$MODEL_ID@$MODEL_REV"
+if [ "$(ssh "$MODEL_SITE.grid5000.fr" cat gr-eval/model/READY 2>/dev/null)" != "$MODEL_PRINT" ]; then
+  "$VENV/bin/hf" download "$MODEL_ID" --revision "$MODEL_REV" --local-dir "$B/model" \
+    --exclude "assets/*" --exclude ".eval_results/*" > /dev/null
+  rm -rf "$B/model/.cache"
+  rsync -a --delete "$B/model/" "$MODEL_SITE.grid5000.fr:gr-eval/model/"
+  ssh "$MODEL_SITE.grid5000.fr" "echo '$MODEL_PRINT' > gr-eval/model/READY"
+fi
+
+# 3. Sentence order and legend, copied to every site.
+if [ ! -s "$ROOT/order.parquet" ]; then
+  georeset prepare --root "$ROOT"
+  rm -f "$ROOT/eunis_legend_detailed.csv"
+fi
+for site in $SITES; do
+  [ "$site" = "$HOME_SITE" ] && continue
+  rsync -a "$ROOT/order.parquet" "$ROOT/legend.parquet" "$site.grid5000.fr:gr-eval/"
+done
+echo "prepared: env $ENV_PRINT, model $MODEL_PRINT"

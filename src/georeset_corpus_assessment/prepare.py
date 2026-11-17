@@ -51,11 +51,3 @@ def merge_pool_parts(parts: list[pl.DataFrame]) -> pl.DataFrame:
 def legend_table_from_csv(path: Path) -> pl.DataFrame:
     """Read the detailed EUNIS legend CSV, keeping the hierarchy columns."""
     return pl.read_csv(path, infer_schema_length=None)
-
-
-def write_pool(pool: pl.DataFrame, output_dir: Path) -> Path:
-    """Write the evaluation pool as Parquet and return its path."""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    target = output_dir / "pool.parquet"
-    pool.write_parquet(target)
-    return target

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# OAR GPU worker, submitted by the controller (one GPU, walltime WALLTIME_MIN).
+# Copies the environment and model to the node, then answers items of this
+# site's queue until the queue stays empty or the walltime nears its end.
+set -euo pipefail
+source "$HOME/gr-eval/code/scripts/g5k/common.sh"
+WALLTIME_MIN=180
+
+SCRATCH=/tmp
+if [ "$(df --output=avail -k /tmp | tail -n 1)" -lt 25000000 ]; then SCRATCH=/dev/shm; fi
+W="$SCRATCH/gr-$OAR_JOB_ID"
+mkdir -p "$W/model"
+trap 'rm -rf "$W"' EXIT
+
+unpack_env "$W"
+fetch "$MODEL_SITE" model/ "$W/model/"
+VENV="$W/venv"
+
+GPU="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1)"
+MEM="$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -n 1)"
+export HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1
+georeset work --root "$ROOT" --job "$OAR_JOB_ID" --model-dir "$W/model" \
+  --walltime-minutes "$((WALLTIME_MIN - SECONDS / 60))" --memory-mib "$MEM" --gpu "$GPU"

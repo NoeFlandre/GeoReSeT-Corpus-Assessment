@@ -1,109 +1,102 @@
-"""Shared-queue worker: claim shards one at a time until none are left or time runs out.
+"""GPU worker: claim items from the site queue and answer their sentences.
 
-Shards live in ``<out>/shard-XX``. A shard is finished when ``done`` exists in its
-folder. A worker claims a shard by creating ``<out>/claims/shard-XX``, which is
-atomic on a shared filesystem. A worker that dies leaves its claim behind, and
-``reclaim`` removes claims of unfinished shards once no worker is alive.
+A worker claims a few items at a time, so one engine call holds about twice as
+many prompts as the engine decodes at once. It stops claiming at its deadline,
+leaves after a while with an empty queue, and always gives back unfinished
+claims when it stops.
 """
 
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from georeset_corpus_assessment.pipeline import run, shard_subset
+import polars as pl
+
+from georeset_corpus_assessment.pipeline import build_prompts, build_rows
+from georeset_corpus_assessment.workqueue import OUTBOX, claim, deliver, release
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    import polars as pl
-
     from georeset_corpus_assessment.legend import Legend
     from georeset_corpus_assessment.pipeline import Engine, RunConfig
 
-DONE_MARKER = "done"
-CLAIMS_DIR = "claims"
+
+@dataclass(frozen=True)
+class Limits:
+    """When to stop claiming, how long to wait idle, how many items per call."""
+
+    deadline: float
+    idle_seconds: float
+    claim_count: int
+    poll_seconds: float = 15.0
 
 
-def shard_dir(out: Path, shard: int) -> Path:
-    """Return the folder that holds one shard's results."""
-    return out / f"shard-{shard:02d}"
+def claim_count(max_num_seqs: int, item_size: int) -> int:
+    """Return how many items make about twice the engine's batch."""
+    return max(1, math.ceil(2 * max_num_seqs / item_size))
 
 
-def is_done(out: Path, shard: int) -> bool:
-    """Return True when a shard has been finished."""
-    return (shard_dir(out, shard) / DONE_MARKER).exists()
+def item_rows(order: pl.DataFrame, index: int, item_size: int) -> pl.DataFrame:
+    """Return the sentences of one item: a block of consecutive positions."""
+    start = index * item_size
+    return order.filter(
+        (pl.col("position") >= start) & (pl.col("position") < start + item_size)
+    )
 
 
-def try_claim(out: Path, shard: int) -> bool:
-    """Claim a shard atomically; return False when someone already has it."""
-    claims = out / CLAIMS_DIR
-    claims.mkdir(parents=True, exist_ok=True)
-    try:
-        (claims / f"shard-{shard:02d}").mkdir()
-    except FileExistsError:
-        return False
-    return True
+@dataclass(frozen=True)
+class WorkerJob:
+    """What one worker job needs to answer items."""
+
+    order: pl.DataFrame
+    legend: Legend
+    engine: Engine
+    root: Path
+    job_id: str
+    config: RunConfig
+    item_size: int
 
 
-def next_shard(out: Path, shards: int, owner: int = 0, owners: int = 1) -> int | None:
-    """Claim the lowest unfinished, unclaimed shard this owner is responsible for.
-
-    Sites split the shard indices between them: owner ``i`` of ``owners`` takes
-    the shards whose index is congruent to ``i`` modulo ``owners``.
-    """
-    for shard in range(owner, shards, owners):
-        if not is_done(out, shard) and try_claim(out, shard):
-            return shard
-    return None
-
-
-def reclaim(out: Path, shards: int) -> list[int]:
-    """Free claims of unfinished shards; call only when no worker is alive."""
-    freed = []
-    for shard in range(shards):
-        claim = out / CLAIMS_DIR / f"shard-{shard:02d}"
-        if claim.exists() and not is_done(out, shard):
-            claim.rmdir()
-            freed.append(shard)
-    return freed
+def process(job: WorkerJob, items: list[int], created_at: str) -> None:
+    """Answer the sentences of several items in one engine call."""
+    batches = [item_rows(job.order, index, job.item_size) for index in items]
+    generations = job.engine.generate(build_prompts(pl.concat(batches), job.legend))
+    offset = 0
+    for index, batch in zip(items, batches, strict=True):
+        answers = generations[offset : offset + batch.height]
+        offset += batch.height
+        rows = build_rows(batch, answers, job.legend, job.config, created_at)
+        written = job.root / OUTBOX / f".item-{index:05d}.{job.job_id}.tmp"
+        written.parent.mkdir(parents=True, exist_ok=True)
+        rows.write_parquet(written)
+        deliver(job.root, job.job_id, index, written)
 
 
-def work(  # noqa: PLR0913
-    order: pl.DataFrame,
-    legend: Legend,
-    engine: Engine,
-    out: Path,
-    config: RunConfig,
-    *,
-    limit: int,
-    shards: int,
-    budget_seconds: float,
-    estimate_seconds: float,
+def work(
+    job: WorkerJob,
+    limits: Limits,
     clock: Callable[[], float],
-    created_at: str,
-    owner: int = 0,
-    owners: int = 1,
+    sleep: Callable[[float], None],
+    timestamp: Callable[[], str],
 ) -> list[int]:
-    """Process shards until none are left or the budget cannot fit another one."""
-    deadline = clock() + budget_seconds
+    """Process items until the deadline or a long idle spell; return the items."""
     finished: list[int] = []
-    while clock() + estimate_seconds <= deadline:
-        shard = next_shard(out, shards, owner, owners)
-        if shard is None:
-            break
-        subset = shard_subset(order, limit, shard, shards)
-        folder = shard_dir(out, shard)
-        run(
-            subset,
-            legend,
-            engine,
-            folder,
-            config,
-            limit=subset.height,
-            batch_size=max(1, subset.height),
-            created_at=created_at,
-        )
-        (folder / DONE_MARKER).touch()
-        finished.append(shard)
+    idle_since = clock()
+    try:
+        while clock() < limits.deadline:
+            items = claim(job.root, job.job_id, limits.claim_count)
+            if items:
+                process(job, items, timestamp())
+                finished.extend(items)
+                idle_since = clock()
+            elif clock() - idle_since >= limits.idle_seconds:
+                break
+            else:
+                sleep(limits.poll_seconds)
+    finally:
+        release(job.root, job.job_id)
     return finished

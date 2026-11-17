@@ -9,6 +9,7 @@ CONFIG = RunConfig(
     model_revision="rev",
     dataset_revision="data",
     seed=1,
+    engine="fake",
     gpu="A100",
 )
 
@@ -33,7 +34,9 @@ def make_order(count: int) -> pl.DataFrame:
             "text": [f"sentence {index}" for index in range(count)],
             "region": ["r"] * count,
             "polygon_id": [f"way/{index}" for index in range(count)],
-            "cell": ["c"] * count,
+            "cell": ["851fb467fffffff"] * count,
+            "lat": [45.0] * count,
+            "lon": [5.0] * count,
             "gold_codes": [[1101]] * count,
             "round": list(range(count)),
             "position": list(range(count)),

@@ -10,7 +10,6 @@ from georeset_corpus_assessment.prepare import (
     legend_table_from_csv,
     merge_pool_parts,
     select_part,
-    write_pool,
 )
 from georeset_corpus_assessment.prompt import (
     INSTRUCTIONS,
@@ -57,12 +56,6 @@ def test_legend_table_from_csv_reads_hierarchy_columns(tmp_path: Path) -> None:
     table = legend_table_from_csv(csv)
     assert table["EUNIS3"].to_list() == ["MA211"]
     assert table["Code"].to_list() == [1101]
-
-
-def test_write_pool_creates_directory_and_file(tmp_path: Path) -> None:
-    target = write_pool(pl.DataFrame({"id": ["a"]}), tmp_path / "work")
-    assert target == tmp_path / "work" / "pool.parquet"
-    assert pl.read_parquet(target)["id"].to_list() == ["a"]
 
 
 def test_candidate_block_lists_finest_classes_with_names(legend: Legend) -> None:

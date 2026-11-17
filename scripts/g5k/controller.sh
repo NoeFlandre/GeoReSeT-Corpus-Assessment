@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# OAR CPU job on the home site that runs the controller loop. Start it once:
+#   oarsub -q abaca -p gpu_count=0 -l core=2,walltime=6:00 -n gr-ctl \
+#     -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err "bash gr-eval/code/scripts/g5k/controller.sh"
+# At start it queues exactly one successor (-a), which starts when this job ends
+# for any reason. Guards: an older running controller wins; nothing runs once
+# the results are published or after three fast failures in a row.
+set -euo pipefail
+source "$HOME/gr-eval/code/scripts/g5k/common.sh"
+FRONTEND="$HOME_SITE.grid5000.fr"
+STRIKES_FILE="$ROOT/controller.strikes"
+
+older="$(ssh "$FRONTEND" oarstat -u -J | python3 -c '
+import json, os, sys
+me = int(os.environ["OAR_JOB_ID"])
+jobs = json.load(sys.stdin)
+print(" ".join(k for k, v in jobs.items()
+               if v.get("name") == "gr-ctl" and v.get("state") == "Running" and int(k) < me))
+')"
+if [ -n "$older" ]; then echo "controller $older is running; leaving"; exit 0; fi
+if [ -e "$ROOT/PUBLISHED" ]; then echo "already published; leaving"; exit 0; fi
+if [ "$(cat "$STRIKES_FILE" 2>/dev/null || echo 0)" -ge 3 ]; then
+  echo "three fast failures in a row; fix and remove $STRIKES_FILE"; exit 1
+fi
+
+SUCCESSOR="$(ssh "$FRONTEND" oarsub -q abaca -p gpu_count=0 -l core=2,walltime=6:00 -n gr-ctl \
+  -a "$OAR_JOB_ID" -O "gr-eval/logs/%jobid%.out" -E "gr-eval/logs/%jobid%.err" \
+  "'bash gr-eval/code/scripts/g5k/controller.sh'" | sed -n 's/^OAR_JOB_ID=//p')"
+echo "successor $SUCCESSOR"
+
+W="/tmp/gr-ctl-$OAR_JOB_ID"
+trap 'rm -rf "$W"' EXIT
+unpack_env "$W"
+VENV="$W/venv"
+
+STARTED=$SECONDS
+status=0
+georeset control --root "$ROOT" --hours 5.5 || status=$?
+if [ "$status" -ne 0 ] && [ $((SECONDS - STARTED)) -lt 300 ]; then
+  echo $(( $(cat "$STRIKES_FILE" 2>/dev/null || echo 0) + 1 )) > "$STRIKES_FILE"
+else
+  rm -f "$STRIKES_FILE"
+fi
+if [ -e "$ROOT/PUBLISHED" ] && [ -n "$SUCCESSOR" ]; then
+  ssh "$FRONTEND" oardel "$SUCCESSOR" || true
+fi
+exit "$status"

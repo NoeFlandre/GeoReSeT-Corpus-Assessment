@@ -1,123 +1,87 @@
-"""Command-line entry point. Each command runs on Grid'5000, not on a laptop."""
+"""Command-line entry point. Every command runs inside an OAR job on Grid'5000.
+
+- ``prepare``: build the sentence order and the legend (CPU job, once).
+- ``work``: answer queued items on one GPU (worker job).
+- ``control``: run the controller loop until every item is done (CPU job).
+- ``finalize``: score the results and write the dataset card.
+- ``publish``: push results, metrics and card to the Hub in one commit.
+"""
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
+import subprocess
 import time
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 
 import polars as pl
-from huggingface_hub import HfApi, create_repo, hf_hub_download, upload_folder
+from huggingface_hub import HfApi, hf_hub_download
 
 from georeset_corpus_assessment import settings
-from georeset_corpus_assessment.engine import TransformersEngine
-from georeset_corpus_assessment.fleet import (
-    apply_outcomes,
-    dump_health,
-    load_health,
-    parse_oarstat_full,
-    plan,
-    render_actions,
-)
+from georeset_corpus_assessment.control import Setup, cycle
+from georeset_corpus_assessment.controller import dump_memory, load_memory
+from georeset_corpus_assessment.engine import max_num_seqs
+from georeset_corpus_assessment.g5k import CommandError, Grid
 from georeset_corpus_assessment.legend import load_legend
-from georeset_corpus_assessment.pipeline import (
-    RunConfig,
-    run,
-    score_results,
-    shard_subset,
-)
+from georeset_corpus_assessment.pipeline import RunConfig
 from georeset_corpus_assessment.prepare import (
     LABEL_COLUMNS,
     SENTENCE_COLUMNS,
     build_pool,
-    compact_labels,
     legend_table_from_csv,
     merge_pool_parts,
     select_part,
-    write_pool,
 )
+from georeset_corpus_assessment.publish import finalize, operations
 from georeset_corpus_assessment.sampling import round_robin
-from georeset_corpus_assessment.worker import reclaim, work
+from georeset_corpus_assessment.worker import Limits, WorkerJob, claim_count, work
+from georeset_corpus_assessment.worldmap import load_land
+
+CYCLE_SECONDS = 60
+STOP_BEFORE_END_MINUTES = 20
+IDLE_MINUTES = 10
 
 
 def main(argv: list[str] | None = None) -> int:  # pragma: no cover
     """Parse the command line and dispatch to one command."""
-    parser = _build_parser()
-    args = parser.parse_args(argv)
+    args = _build_parser().parse_args(argv)
     args.handler(args)
     return 0
 
 
-def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover  # noqa: PLR0915
+def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     parser = argparse.ArgumentParser(prog="georeset")
     commands = parser.add_subparsers(required=True)
 
-    labels_cmd = commands.add_parser("prepare-labels", help="Compact EUNIS labels")
-    labels_cmd.add_argument("--work", type=Path, required=True)
-    labels_cmd.set_defaults(handler=_prepare_labels)
+    prepare_cmd = commands.add_parser("prepare", help="Build the order and legend")
+    prepare_cmd.add_argument("--root", type=Path, required=True)
+    prepare_cmd.add_argument("--parts", type=int, default=16)
+    prepare_cmd.set_defaults(handler=_prepare)
 
-    part_cmd = commands.add_parser("prepare-part", help="Build one pool part")
-    part_cmd.add_argument("--work", type=Path, required=True)
-    part_cmd.add_argument("--part", type=int, required=True)
-    part_cmd.add_argument("--parts", type=int, required=True)
-    part_cmd.set_defaults(handler=_prepare_part)
-
-    merge_cmd = commands.add_parser("prepare-merge", help="Merge parts and legend")
-    merge_cmd.add_argument("--work", type=Path, required=True)
-    merge_cmd.add_argument("--parts", type=int, required=True)
-    merge_cmd.add_argument("--wait-minutes", type=int, default=45)
-    merge_cmd.set_defaults(handler=_prepare_merge)
-
-    run_cmd = commands.add_parser("run", help="Label sentences with the model")
-    run_cmd.add_argument("--work", type=Path, required=True)
-    run_cmd.add_argument("--out", type=Path, required=True)
-    run_cmd.add_argument("--limit", type=int, required=True)
-    run_cmd.add_argument("--batch-size", type=int, default=500)
-    run_cmd.add_argument("--gpu", default="unknown")
-    run_cmd.add_argument("--shard", type=int, default=0)
-    run_cmd.add_argument("--shards", type=int, default=1)
-    run_cmd.set_defaults(handler=_run)
-
-    score_cmd = commands.add_parser("score", help="Score a results folder per level")
-    score_cmd.add_argument("--work", type=Path, required=True)
-    score_cmd.add_argument("--out", type=Path, required=True)
-    score_cmd.set_defaults(handler=_score)
-
-    work_cmd = commands.add_parser("work", help="Claim and run shards from the queue")
-    work_cmd.add_argument("--work", type=Path, required=True)
-    work_cmd.add_argument("--out", type=Path, required=True)
-    work_cmd.add_argument("--limit", type=int, required=True)
-    work_cmd.add_argument("--shards", type=int, required=True)
-    work_cmd.add_argument("--budget-minutes", type=float, required=True)
-    work_cmd.add_argument("--estimate-minutes", type=float, default=8.0)
-    work_cmd.add_argument("--gpu", default="unknown")
-    work_cmd.add_argument("--owner", type=int, default=0)
-    work_cmd.add_argument("--owners", type=int, default=1)
+    work_cmd = commands.add_parser("work", help="Answer queued items on one GPU")
+    work_cmd.add_argument("--root", type=Path, required=True)
+    work_cmd.add_argument("--job", required=True)
+    work_cmd.add_argument("--model-dir", type=Path, required=True)
+    work_cmd.add_argument("--walltime-minutes", type=int, required=True)
+    work_cmd.add_argument("--memory-mib", type=int, required=True)
+    work_cmd.add_argument("--gpu", required=True)
     work_cmd.set_defaults(handler=_work)
 
-    reclaim_cmd = commands.add_parser(
-        "reclaim", help="Free claims of unfinished shards"
-    )
-    reclaim_cmd.add_argument("--out", type=Path, required=True)
-    reclaim_cmd.add_argument("--shards", type=int, required=True)
-    reclaim_cmd.set_defaults(handler=_reclaim)
+    control_cmd = commands.add_parser("control", help="Run the controller loop")
+    control_cmd.add_argument("--root", type=Path, required=True)
+    control_cmd.add_argument("--hours", type=float, required=True)
+    control_cmd.set_defaults(handler=_control)
 
-    fleet_cmd = commands.add_parser("fleet", help="Print cancels and submissions")
-    fleet_cmd.add_argument("--site", required=True)
-    fleet_cmd.add_argument("--jobs", type=Path, required=True)
-    fleet_cmd.add_argument("--want", type=int, required=True)
-    fleet_cmd.add_argument("--health", type=Path, required=True)
-    fleet_cmd.add_argument("--now", required=True)
-    fleet_cmd.add_argument("--elsewhere", type=int, default=0)
-    fleet_cmd.add_argument("--failures", type=int, default=0)
-    fleet_cmd.add_argument("--successes", type=int, default=0)
-    fleet_cmd.add_argument("--running", action="store_true")
-    fleet_cmd.set_defaults(handler=_fleet)
+    finalize_cmd = commands.add_parser("finalize", help="Score and write the card")
+    finalize_cmd.add_argument("--root", type=Path, required=True)
+    finalize_cmd.set_defaults(handler=_finalize)
 
-    publish_cmd = commands.add_parser("publish", help="Upload Parquet files to HF")
-    publish_cmd.add_argument("--out", type=Path, required=True)
+    publish_cmd = commands.add_parser("publish", help="Upload results to the Hub")
+    publish_cmd.add_argument("--root", type=Path, required=True)
     publish_cmd.set_defaults(handler=_publish)
     return parser
 
@@ -133,168 +97,143 @@ def _source_files(prefix: str) -> list[str]:  # pragma: no cover
     ]
 
 
-def _download(names: list[str]) -> list[Path]:  # pragma: no cover
-    return [
-        Path(
-            hf_hub_download(
-                settings.SOURCE_DATASET,
-                filename=name,
-                repo_type="dataset",
-                revision=settings.SOURCE_DATASET_REVISION,
-            ),
+def _read_source(
+    names: list[str], columns: list[str]
+) -> pl.DataFrame:  # pragma: no cover
+    paths = [
+        hf_hub_download(
+            settings.SOURCE_DATASET,
+            filename=name,
+            repo_type="dataset",
+            revision=settings.SOURCE_DATASET_REVISION,
         )
         for name in names
     ]
+    table = pl.read_parquet(paths, columns=columns)
+    for path in paths:
+        Path(path).resolve().unlink()
+    return table
 
 
-def _prepare_labels(args: argparse.Namespace) -> None:  # pragma: no cover
-    paths = _download(_source_files("polygons_labels_shares/"))
-    labels = pl.read_parquet(paths, columns=LABEL_COLUMNS)
-    args.work.mkdir(parents=True, exist_ok=True)
-    compact_labels(labels).write_parquet(args.work / "labels.parquet")
-
-
-def _prepare_part(args: argparse.Namespace) -> None:  # pragma: no cover
-    names = select_part(_source_files("data/"), args.part, args.parts)
-    sentences = pl.read_parquet(_download(names), columns=SENTENCE_COLUMNS)
-    labels = pl.read_parquet(args.work / "labels.parquet")
-    parts_dir = args.work / "parts"
-    parts_dir.mkdir(parents=True, exist_ok=True)
-    final = parts_dir / f"pool-{args.part:03d}.parquet"
-    temporary = final.with_suffix(".parquet.tmp")
-    build_pool(sentences, labels).write_parquet(temporary)
-    temporary.replace(final)
-
-
-def _wait_for_parts(
-    expected: list[Path], wait_minutes: int
-) -> None:  # pragma: no cover
-    deadline = time.monotonic() + wait_minutes * 60
-    while not all(path.exists() for path in expected):
-        if time.monotonic() > deadline:
-            msg = "pool parts are still missing; check the part jobs"
-            raise SystemExit(msg)
-        time.sleep(30)
-
-
-def _prepare_merge(args: argparse.Namespace) -> None:  # pragma: no cover
-    parts_dir = args.work / "parts"
-    expected = [parts_dir / f"pool-{index:03d}.parquet" for index in range(args.parts)]
-    _wait_for_parts(expected, args.wait_minutes)
-    pool = merge_pool_parts([pl.read_parquet(path) for path in expected])
-    write_pool(pool, args.work)
-    legend_csv = args.work / "eunis_legend_detailed.csv"
+def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
+    labels = _read_source(_source_files("polygons_labels_shares/"), LABEL_COLUMNS)
+    sentence_files = _source_files("data/")
+    parts = [
+        build_pool(
+            _read_source(
+                select_part(sentence_files, part, args.parts), SENTENCE_COLUMNS
+            ),
+            labels,
+        )
+        for part in range(args.parts)
+    ]
+    pool = merge_pool_parts(parts)
+    order = round_robin(pool, settings.SEED).head(settings.LIMIT)
+    args.root.mkdir(parents=True, exist_ok=True)
+    order.write_parquet(args.root / "order.parquet")
+    legend_csv = args.root / "eunis_legend_detailed.csv"
     urllib.request.urlretrieve(settings.LEGEND_URL, legend_csv)  # noqa: S310
-    legend_table_from_csv(legend_csv).write_parquet(args.work / "legend.parquet")
-
-
-def _run(args: argparse.Namespace) -> None:  # pragma: no cover
-    pool = pl.read_parquet(args.work / "pool.parquet")
-    legend = load_legend(pl.read_parquet(args.work / "legend.parquet"))
-    order = round_robin(pool, settings.SEED)
-    subset = shard_subset(order, args.limit, args.shard, args.shards)
-    out_dir = args.out / f"shard-{args.shard:02d}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    subset.write_parquet(out_dir / "manifest.parquet")
-    config = RunConfig(
-        model_id=settings.MODEL_ID,
-        model_revision=settings.MODEL_REVISION,
-        dataset_revision=settings.SOURCE_DATASET_REVISION,
-        seed=settings.SEED,
-        gpu=args.gpu,
-    )
-    engine = TransformersEngine(
-        settings.MODEL_ID,
-        settings.MODEL_REVISION,
-        settings.MAX_NEW_TOKENS,
-    )
-    written = run(
-        subset,
-        legend,
-        engine,
-        out_dir,
-        config,
-        limit=subset.height,
-        batch_size=args.batch_size,
-        created_at=datetime.now(tz=UTC).isoformat(),
-    )
-    print(f"wrote {written} rows to {out_dir}")  # noqa: T201
+    legend_table_from_csv(legend_csv).write_parquet(args.root / "legend.parquet")
+    print(f"pool {pool.height:,} sentences, order {order.height:,} rows")  # noqa: T201
 
 
 def _work(args: argparse.Namespace) -> None:  # pragma: no cover
-    pool = pl.read_parquet(args.work / "pool.parquet")
-    legend = load_legend(pl.read_parquet(args.work / "legend.parquet"))
-    order = round_robin(pool, settings.SEED)
-    config = RunConfig(
-        model_id=settings.MODEL_ID,
-        model_revision=settings.MODEL_REVISION,
-        dataset_revision=settings.SOURCE_DATASET_REVISION,
-        seed=settings.SEED,
-        gpu=args.gpu,
+    from georeset_corpus_assessment.engine import VllmEngine  # noqa: PLC0415
+
+    started = time.monotonic()
+    engine = VllmEngine(args.model_dir, args.memory_mib)
+    job = WorkerJob(
+        order=pl.read_parquet(args.root / "order.parquet"),
+        legend=load_legend(pl.read_parquet(args.root / "legend.parquet")),
+        engine=engine,
+        root=args.root,
+        job_id=args.job,
+        config=RunConfig(
+            model_id=settings.MODEL_ID,
+            model_revision=settings.MODEL_REVISION,
+            dataset_revision=settings.SOURCE_DATASET_REVISION,
+            seed=settings.SEED,
+            engine=settings.ENGINE,
+            gpu=args.gpu,
+        ),
+        item_size=settings.ITEM_SIZE,
     )
-    engine = TransformersEngine(
-        settings.MODEL_ID,
-        settings.MODEL_REVISION,
-        settings.MAX_NEW_TOKENS,
+    limits = Limits(
+        deadline=started + (args.walltime_minutes - STOP_BEFORE_END_MINUTES) * 60,
+        idle_seconds=IDLE_MINUTES * 60,
+        claim_count=claim_count(max_num_seqs(args.memory_mib), settings.ITEM_SIZE),
     )
-    finished = work(
-        order,
-        legend,
-        engine,
-        args.out,
-        config,
-        limit=args.limit,
-        shards=args.shards,
-        budget_seconds=args.budget_minutes * 60,
-        estimate_seconds=args.estimate_minutes * 60,
-        clock=time.monotonic,
-        created_at=datetime.now(tz=UTC).isoformat(),
-        owner=args.owner,
-        owners=args.owners,
+    finished = work(job, limits, time.monotonic, time.sleep, _now)
+    print(f"finished items: {finished}")  # noqa: T201
+
+
+def _now() -> str:  # pragma: no cover
+    return datetime.now(tz=UTC).isoformat()
+
+
+def _run(command: list[str]) -> str:  # pragma: no cover
+    try:
+        result = subprocess.run(  # noqa: S603
+            command, capture_output=True, text=True, check=True, timeout=300
+        )
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise CommandError(str(error)) from error
+    return result.stdout
+
+
+def _control(args: argparse.Namespace) -> None:  # pragma: no cover
+    setup = Setup(
+        items=settings.LIMIT // settings.ITEM_SIZE,
+        item_size=settings.ITEM_SIZE,
+        results=args.root / "results",
+        clusters=settings.CLUSTERS,
     )
-    print(f"finished shards: {finished}")  # noqa: T201
+    setup.results.mkdir(parents=True, exist_ok=True)
+    grid = Grid(run=_run)
+    memory_file = args.root / "controller.json"
+    stop_at = time.monotonic() + args.hours * 3600
+    while time.monotonic() < stop_at:
+        memory = load_memory(memory_file.read_text() if memory_file.exists() else "")
+        report = cycle(grid, setup, memory, datetime.now().astimezone())
+        _write_atomic(memory_file, dump_memory(memory))
+        _write_atomic(args.root / "status.json", _json(report))
+        if report["finished"]:
+            _finalize(args)
+            _publish(args)
+            (args.root / "PUBLISHED").touch()
+            return
+        time.sleep(CYCLE_SECONDS)
 
 
-def _reclaim(args: argparse.Namespace) -> None:  # pragma: no cover
-    freed = reclaim(args.out, args.shards)
-    print(f"freed claims: {freed}")  # noqa: T201
+def _json(report: dict[str, object]) -> str:  # pragma: no cover
+    return json.dumps(report, indent=1)
 
 
-def _fleet(args: argparse.Namespace) -> None:  # pragma: no cover
-    health = load_health(args.health.read_text() if args.health.exists() else "")
-    apply_outcomes(
-        health,
-        args.site,
-        failures=args.failures,
-        successes=args.successes,
-        running=args.running,
-    )
-    jobs = parse_oarstat_full(args.jobs.read_text())
-    decision = plan(
-        {args.site: jobs},
-        datetime.fromisoformat(args.now),
-        {args.site: args.want},
-        health,
-        elsewhere=args.elsewhere,
-    )
-    args.health.write_text(dump_health(health))
-    for line in render_actions(decision, args.site):
-        print(line)  # noqa: T201
+def _write_atomic(path: Path, text: str) -> None:  # pragma: no cover
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
 
 
-def _score(args: argparse.Namespace) -> None:  # pragma: no cover
-    legend = load_legend(pl.read_parquet(args.work / "legend.parquet"))
-    metrics = score_results(args.out, legend)
-    metrics.write_parquet(args.out / "metrics.parquet")
+def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
+    legend = load_legend(pl.read_parquet(args.root / "legend.parquet"))
+    metrics = finalize(args.root / "results", legend, args.root / "final", load_land())
     print(metrics)  # noqa: T201
 
 
 def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
-    create_repo(settings.RESULTS_DATASET, repo_type="dataset", exist_ok=True)
-    upload_folder(
-        folder_path=args.out,
-        path_in_repo=args.out.name,
-        repo_id=settings.RESULTS_DATASET,
-        repo_type="dataset",
-        allow_patterns=["*.parquet", "*/*.parquet"],
+    token = (
+        os.environ.get("HF_TOKEN") or (Path.home() / ".hf_token").read_text().strip()
     )
+    api = HfApi(token=token)
+    existing = api.list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
+    api.create_commit(
+        settings.RESULTS_DATASET,
+        repo_type="dataset",
+        operations=operations(args.root / "results", args.root / "final", existing),
+        commit_message=f"Replace earlier runs with the {settings.LIMIT:,}-sentence run",
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

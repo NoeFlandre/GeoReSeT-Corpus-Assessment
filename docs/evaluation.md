@@ -2,61 +2,81 @@
 
 The model reads one sentence and names the finest-level EUNIS classes of the
 polygon it describes. Results roll up to coarser levels. Everything runs on
-Grid'5000; this machine only edits code and runs lint and tests.
+Grid'5000; the laptop only edits code, runs `make check` and uses ssh.
 
 ## Pipeline
 
-1. **Pool** (`georeset prepare`): original English sentences flagged as land use,
-   linked to exactly one polygon that has an EUNIS label. Gold codes are the
-   classes whose share is at least 0.1. Each sentence gets its H3 cell at
-   resolution 5, from its coordinates.
-2. **Order** (`round_robin`): seeded round-robin across H3 cells. Every round takes
-   one sentence per cell that still has sentences, so any prefix stays balanced.
-3. **Run** (`georeset run`): greedy generation with reasoning, up to 4,096 tokens,
-   zero-shot prompt with the full finest-level legend. Each batch is written as
-   one Parquet shard. A rerun skips sentences already in a shard.
-4. **Score** (`georeset score`): micro and macro F1 at levels 1, 2 and 3. A parent
-   class is positive when any of its children is positive.
-5. **Publish** (`georeset publish`): upload the Parquet files to the results
-   dataset.
+1. **Pool** (`georeset prepare`): English sentences (`translation = original`)
+   flagged as land use, linked to exactly one polygon that has an EUNIS label.
+   Gold codes are the classes whose share is at least 0.1. Each sentence gets
+   its H3 cell at resolution 5, from its coordinates.
+2. **Order** (`round_robin`): seeded round-robin across H3 cells. Every round
+   takes one sentence per cell that still has sentences, so any prefix stays
+   balanced. The run keeps the first 100,000 positions.
+3. **Answer** (`georeset work`): vLLM, greedy with repetition penalty 1.1 (the
+   model's generation default), with reasoning, up to 4,096 new tokens, zero-shot prompt with the full finest-level legend.
+4. **Score** (`georeset finalize`): micro and macro F1 at levels 1, 2 and 3 on
+   the first 1,000, 10,000 and 100,000 positions, against an always-most-frequent
+   baseline. A parent class is positive when any of its children is positive.
+5. **Publish** (`georeset publish`): one Hub commit with `data/`, `metrics.parquet`
+   and the card; it deletes the folders of the earlier runs.
 
-Finest-level classes come from the legend's leaves. Unparseable or truncated
-answers count as empty predictions, and the reason is recorded.
+Unparseable or truncated answers count as empty predictions, and the reason is
+recorded.
 
 ## Pinned inputs
 
-- Source dataset `NoeFlandre/GeoReSeT-Corpus`, revision in `settings.py`.
-- Model `LiquidAI/LFM3-1.7B`, revision in `settings.py`.
-- Seed 42.
+All in `settings.py`: source dataset revision, model `LiquidAI/LFM3-1.7B` and
+revision (bfloat16), `vllm==0.34.0` (locked in `uv.lock`, extra `gpu`), seed 42.
+vLLM 0.34 cannot load GGUF files, so the safetensors checkpoint is served.
 
-## Grid'5000 runbook
+## Work distribution
 
-Work from the Nancy frontend. The GPUs are Tesla T4s, so the model runs in float16.
-Heavy work runs only inside OAR jobs, never on the frontend. Pass a work
-directory explicitly, outside the home quota when possible.
+The 100,000 positions form 400 items of 250 consecutive sentences. Each site
+has `~/gr-eval` with the code, the order, the legend, a queue and the logs:
 
-```bash
-# One time, on the frontend
-git clone https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment.git ~/GeoReSeT-Corpus-Assessment
-cd ~/GeoReSeT-Corpus-Assessment && bash scripts/g5k/setup.sh
-
-# Build the pool (night, CPU)
-oarsub -n georeset-prepare -l /nodes=1/core=8,walltime=04:00:00 -t night \
-  "bash scripts/g5k/prepare.sh <WORK>"
-
-# Smoke test: 1,000 sentences on one GPU
-oarsub -n georeset-run -l gpu=1,walltime=01:00:00 \
-  "bash scripts/g5k/run.sh <WORK> <OUT> 1000"
-
-# Score, then publish with the token file
-oarsub -n georeset-score -l /nodes=1/core=1,walltime=00:15:00 \
-  "bash scripts/g5k/score.sh <WORK> <OUT>"
-oarsub -n georeset-publish -l /nodes=1/core=1,walltime=00:30:00 \
-  "bash scripts/g5k/publish.sh <OUT>"
+```
+queue/item-NNNNN            waiting for a worker of this site
+claimed/<job>/item-NNNNN    taken by one worker (atomic rename)
+outbox/item-NNNNN.parquet   finished, written under a temporary name first
 ```
 
-The publish job reads the write token from `~/.config/georeset/hf_token`, a file
-you create and keep readable only by you.
+The controller (`scripts/g5k/controller.sh`, an abaca CPU job on Nancy) runs
+one cycle a minute. It collects every outbox into `~/gr-eval/results` on Nancy,
+returns the claims of dead jobs to the queue, pulls queued items back from
+sites with no running worker, keeps about twelve items queued per running worker,
+and submits one-GPU abaca workers: at most two waiting per cluster, at most 60
+jobs, and no more than the remaining items need. A cluster whose workers fail
+twice in a row is blocked for two hours. When every item is collected it scores,
+writes the card and publishes, then cancels its successor job.
 
-Check `usagepolicycheck` before submitting. Daytime work is limited on weekdays
-between 09:00 and 19:00, so run large jobs with `-t night`.
+Each worker (`scripts/g5k/worker.sh`) copies the packed environment from Nancy
+and the model from Rennes to node-local storage, so no home holds both and
+none goes over its quota. It claims enough items for about twice the engine's
+batch, stops claiming 20 minutes before its walltime, and leaves after ten
+idle minutes.
+
+## Runbook
+
+```bash
+# Laptop: copy the working tree to every site
+scripts/g5k/deploy.sh <login>
+
+# Nancy frontend: environment, model, order (skipped when already current)
+oarsub -q abaca -p gpu_count=0 -l core=16,walltime=4:00 -n gr-prep \
+  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
+  "bash gr-eval/code/scripts/g5k/prepare.sh"
+
+# Nancy frontend: start the controller once; it keeps one successor queued
+oarsub -q abaca -p gpu_count=0 -l core=2,walltime=6:00 -n gr-ctl \
+  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
+  "bash gr-eval/code/scripts/g5k/controller.sh"
+
+# Laptop: watch progress
+ssh -t -J <login>@access.grid5000.fr <login>@nancy.grid5000.fr \
+  'watch -n 60 "PYTHONPATH=gr-eval/code/src python3 -m georeset_corpus_assessment.status gr-eval/status.json"'
+```
+
+The publish step reads the write token from `~/.hf_token` on Nancy (mode 600).
+Only the abaca queue is used, so the daytime rules of the default queue do not
+apply. Check `usagepolicycheck -t` from time to time.

@@ -1,79 +1,69 @@
 from pathlib import Path
 
+import polars as pl
+
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.worker import (
-    DONE_MARKER,
-    is_done,
-    next_shard,
-    reclaim,
-    shard_dir,
+    Limits,
+    WorkerJob,
+    claim_count,
+    item_rows,
     work,
 )
+from georeset_corpus_assessment.workqueue import enqueue, snapshot
 from support import CONFIG, FakeEngine, make_order
 
 
-def test_a_single_worker_finishes_every_shard_once(
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def make_job(tmp_path: Path, legend: Legend, engine: FakeEngine) -> WorkerJob:
+    return WorkerJob(make_order(10), legend, engine, tmp_path, "7", CONFIG, item_size=4)
+
+
+def test_claim_count_covers_twice_the_engine_batch() -> None:
+    assert claim_count(256, 250) == 3
+    assert claim_count(1, 250) == 1
+
+
+def test_item_rows_are_a_block_of_positions() -> None:
+    assert item_rows(make_order(10), 2, 4)["position"].to_list() == [8, 9]
+
+
+def test_worker_answers_every_item_then_leaves_when_idle(
     tmp_path: Path, legend: Legend
 ) -> None:
-    order = make_order(6)
+    enqueue(tmp_path, [0, 1, 2])
+    engine = FakeEngine()
+    clock = Clock()
+    limits = Limits(deadline=1e9, idle_seconds=30, claim_count=2, poll_seconds=20)
     finished = work(
-        order,
-        legend,
-        FakeEngine(),
-        tmp_path,
-        CONFIG,
-        limit=6,
-        shards=3,
-        budget_seconds=1e9,
-        estimate_seconds=1,
-        clock=lambda: 0.0,
-        created_at="t",
+        make_job(tmp_path, legend, engine), limits, clock, clock.sleep, lambda: "t"
     )
     assert finished == [0, 1, 2]
-    assert all(is_done(tmp_path, shard) for shard in range(3))
+    assert engine.calls == 2
+    assert snapshot(tmp_path).outbox == frozenset({0, 1, 2})
+    rows = pl.read_parquet(tmp_path / "outbox" / "item-00002.parquet")
+    assert rows["position"].to_list() == [8, 9]
+    assert not (tmp_path / "claimed" / "7").exists()
+    assert clock.now == 40
 
 
-def test_finished_shards_are_skipped_and_claimed_ones_are_not_taken(
-    tmp_path: Path,
+def test_worker_stops_at_the_deadline_and_gives_claims_back(
+    tmp_path: Path, legend: Legend
 ) -> None:
-    (shard_dir(tmp_path, 0)).mkdir(parents=True)
-    (shard_dir(tmp_path, 0) / DONE_MARKER).touch()
-    assert next_shard(tmp_path, 3) == 1
-    assert next_shard(tmp_path, 3) == 2
-    assert next_shard(tmp_path, 3) is None
-
-
-def test_reclaim_frees_claims_of_unfinished_shards_only(tmp_path: Path) -> None:
-    assert next_shard(tmp_path, 2) == 0
-    (shard_dir(tmp_path, 0) / DONE_MARKER).parent.mkdir(parents=True, exist_ok=True)
-    (shard_dir(tmp_path, 0) / DONE_MARKER).touch()
-    assert next_shard(tmp_path, 2) == 1
-    assert reclaim(tmp_path, 2) == [1]
-    assert next_shard(tmp_path, 2) == 1
-
-
-def test_work_stops_before_a_shard_that_cannot_fit_the_budget(
-    tmp_path: Path,
-    legend: Legend,
-) -> None:
-    finished = work(
-        make_order(4),
-        legend,
-        FakeEngine(),
-        tmp_path,
-        CONFIG,
-        limit=4,
-        shards=2,
-        budget_seconds=10,
-        estimate_seconds=20,
-        clock=lambda: 0.0,
-        created_at="t",
-    )
-    assert finished == []
-
-
-def test_owners_take_disjoint_shards(tmp_path: Path) -> None:
-    claimed = {next_shard(tmp_path, 6, owner=0, owners=2) for _ in range(3)}
-    other = {next_shard(tmp_path, 6, owner=1, owners=2) for _ in range(3)}
-    assert claimed == {0, 2, 4}
-    assert other == {1, 3, 5}
+    enqueue(tmp_path, [0])
+    clock = Clock()
+    clock.now = 5.0
+    limits = Limits(deadline=5.0, idle_seconds=30, claim_count=1)
+    job = make_job(tmp_path, legend, FakeEngine())
+    assert work(job, limits, clock, clock.sleep, lambda: "t") == []
+    assert snapshot(tmp_path).queue == frozenset({0})

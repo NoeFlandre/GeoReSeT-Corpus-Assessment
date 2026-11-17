@@ -1,34 +1,11 @@
-from pathlib import Path
-
-import polars as pl
-import pytest
-
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.pipeline import (
     Generation,
+    build_prompts,
     build_rows,
-    done_ids,
     interpret,
-    next_batch,
-    run,
-    score_results,
-    shard_subset,
-    write_shard,
 )
-from support import CONFIG, FakeEngine, make_order
-
-
-def test_done_ids_is_empty_without_shards(tmp_path: Path) -> None:
-    assert done_ids(tmp_path) == set()
-
-
-def test_next_batch_respects_limit_batch_size_and_done_ids() -> None:
-    order = make_order(5)
-    assert next_batch(order, {"s0"}, batch_size=5, limit=3)["id"].to_list() == [
-        "s1",
-        "s2",
-    ]
-    assert next_batch(order, {"s0"}, batch_size=1, limit=3)["id"].to_list() == ["s1"]
+from support import CONFIG, make_order
 
 
 def test_interpret_treats_truncation_as_an_error(legend: Legend) -> None:
@@ -42,6 +19,14 @@ def test_interpret_parses_a_complete_answer(legend: Legend) -> None:
     valid = frozenset(legend.finest_identifiers())
     answer = interpret(Generation("FINAL: MA211", "stop"), valid)
     assert answer.identifiers == ("MA211",)
+
+
+def test_build_prompts_keeps_the_sentence_order(legend: Legend) -> None:
+    prompts = build_prompts(make_order(2), legend)
+    assert [
+        prompt[1]["content"].endswith(f"sentence {i}")
+        for i, prompt in enumerate(prompts)
+    ] == [True, True]
 
 
 def test_build_rows_records_gold_prediction_and_run_metadata(legend: Legend) -> None:
@@ -58,6 +43,7 @@ def test_build_rows_records_gold_prediction_and_run_metadata(legend: Legend) -> 
     assert row["predicted"] == ["MA211"]
     assert row["parse_error"] == ""
     assert row["gpu"] == "A100"
+    assert row["engine"] == "fake"
     assert row["model_revision"] == "rev"
 
 
@@ -70,99 +56,3 @@ def test_build_rows_stores_parse_errors(legend: Legend) -> None:
         created_at="t",
     )
     assert rows["parse_error"].to_list() == ["no_final_line"]
-
-
-def test_write_shard_numbers_files_and_leaves_no_temporary(
-    tmp_path: Path,
-    legend: Legend,
-) -> None:
-    rows = build_rows(
-        make_order(1),
-        [Generation("FINAL: none", "stop")],
-        legend,
-        CONFIG,
-        created_at="t",
-    )
-    first = write_shard(rows, tmp_path)
-    second = write_shard(rows, tmp_path)
-    assert first.name == "part-00000.parquet"
-    assert second.name == "part-00001.parquet"
-    assert sorted(p.name for p in tmp_path.iterdir()) == [
-        "part-00000.parquet",
-        "part-00001.parquet",
-    ]
-
-
-def test_run_resumes_and_respects_the_limit(tmp_path: Path, legend: Legend) -> None:
-    engine = FakeEngine("FINAL: MA211")
-    order = make_order(5)
-    written = run(
-        order,
-        legend,
-        engine,
-        tmp_path,
-        CONFIG,
-        limit=4,
-        batch_size=3,
-        created_at="t",
-    )
-    assert written == 4
-    assert engine.calls == 2
-    assert done_ids(tmp_path) == {"s0", "s1", "s2", "s3"}
-
-    resumed = run(
-        order,
-        legend,
-        engine,
-        tmp_path,
-        CONFIG,
-        limit=5,
-        batch_size=3,
-        created_at="t",
-    )
-    assert resumed == 1
-    assert done_ids(tmp_path) == {"s0", "s1", "s2", "s3", "s4"}
-
-    finished = run(
-        order,
-        legend,
-        engine,
-        tmp_path,
-        CONFIG,
-        limit=5,
-        batch_size=3,
-        created_at="t",
-    )
-    assert finished == 0
-    assert engine.calls == 3
-
-
-def test_score_results_reports_each_level(tmp_path: Path, legend: Legend) -> None:
-    run(
-        make_order(3),
-        legend,
-        FakeEngine("FINAL: MA211"),
-        tmp_path,
-        CONFIG,
-        limit=3,
-        batch_size=3,
-        created_at="t",
-    )
-    metrics = score_results(tmp_path, legend)
-    assert metrics["level"].to_list() == [1, 2, 3]
-    assert metrics["sentences"].to_list() == [3, 3, 3]
-    assert metrics.filter(pl.col("level") == 3)["micro_f1"].to_list() == [1.0]
-
-
-def test_shard_subsets_cover_the_limit_without_overlap() -> None:
-    order = make_order(10)
-    seen = []
-    for shard in range(3):
-        subset = shard_subset(order, limit=7, shard=shard, shards=3)
-        seen.extend(subset["id"].to_list())
-    assert sorted(seen) == [f"s{index}" for index in range(7)]
-
-
-def test_shard_subset_rejects_an_out_of_range_shard() -> None:
-    with pytest.raises(ValueError, match="shard must satisfy"):
-        shard_subset(make_order(3), limit=3, shard=3, shards=3)
