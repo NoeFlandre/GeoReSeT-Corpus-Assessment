@@ -36,7 +36,7 @@ from georeset_corpus_assessment.prepare import (
     merge_pool_parts,
     select_part,
 )
-from georeset_corpus_assessment.publish import finalize, operations
+from georeset_corpus_assessment.publish import CardInputs, finalize, operations
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.worker import Limits, WorkerJob, claim_count, work
 from georeset_corpus_assessment.worldmap import load_land
@@ -131,6 +131,7 @@ def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
     order = round_robin(pool, settings.SEED).head(settings.LIMIT)
     args.root.mkdir(parents=True, exist_ok=True)
     order.write_parquet(args.root / "order.parquet")
+    (args.root / "pool.json").write_text(json.dumps({"sentences": pool.height}))
     legend_csv = args.root / "eunis_legend_detailed.csv"
     urllib.request.urlretrieve(settings.LEGEND_URL, legend_csv)  # noqa: S310
     legend_table_from_csv(legend_csv).write_parquet(args.root / "legend.parquet")
@@ -217,7 +218,9 @@ def _write_atomic(path: Path, text: str) -> None:  # pragma: no cover
 
 def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
     legend = load_legend(pl.read_parquet(args.root / "legend.parquet"))
-    metrics = finalize(args.root / "results", legend, args.root / "final", load_land())
+    pool = json.loads((args.root / "pool.json").read_text())["sentences"]
+    inputs = CardInputs(legend, load_land(), pool)
+    metrics = finalize(args.root / "results", args.root / "final", inputs)
     print(metrics)  # noqa: T201
 
 

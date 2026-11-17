@@ -6,6 +6,7 @@ results go to ``data/`` with ``metrics.parquet`` and the README at the root.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import polars as pl
@@ -34,20 +35,29 @@ def result_files(results: Path) -> list[Path]:
     return sorted(files, key=lambda path: path.name)
 
 
+@dataclass(frozen=True)
+class CardInputs:
+    """What the card needs besides the results: legend, land outlines, pool size."""
+
+    legend: Legend
+    rings: list[Ring]
+    pool: int
+
+
 def finalize(
     results: Path,
-    legend: Legend,
     out: Path,
-    rings: list[Ring],
+    inputs: CardInputs,
     prefixes: tuple[int, ...] = PREFIXES,
 ) -> pl.DataFrame:
     """Write the metrics, the world map and the README to ``out``; return metrics."""
     rows = pl.read_parquet(result_files(results)).sort("position")
-    metrics = score_prefixes(rows, legend, prefixes)
+    metrics = score_prefixes(rows, inputs.legend, prefixes)
     out.mkdir(parents=True, exist_ok=True)
     metrics.write_parquet(out / "metrics.parquet")
-    draw(rows, rings, out / MAP)
-    (out / "README.md").write_text(render(metrics, summarize(rows)), encoding="utf-8")
+    draw(rows, inputs.rings, out / MAP)
+    card = render(metrics, summarize(rows), inputs.legend, inputs.pool)
+    (out / "README.md").write_text(card, encoding="utf-8")
     return metrics
 
 
