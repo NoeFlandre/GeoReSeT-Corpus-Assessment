@@ -13,7 +13,7 @@ mkdir -p "$W/model"
 trap 'rm -rf "$W"' EXIT
 
 unpack_env "$W"
-fetch "$MODEL_SITE" model/ "$W/model/"
+rsync -a --exclude READY "$ROOT/model/" "$W/model/"
 VENV="$W/venv"
 
 GPU="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1)"

@@ -3,10 +3,6 @@ import pytest
 from georeset_corpus_assessment.legend import EunisClass, Legend
 
 
-def test_finest_classes_are_the_leaves(legend: Legend) -> None:
-    assert legend.finest_identifiers() == ("MA211", "MA22", "URBAN")
-
-
 def test_finest_classes_are_listed_by_code(legend: Legend) -> None:
     assert [c.identifier for c in legend.finest_classes()] == ["URBAN", "MA211", "MA22"]
 

@@ -39,6 +39,7 @@ def render(status: dict) -> str:
             f"rate {status['rate_per_hour']:,} sentences/h   "
             f"ETA {eta_text(status['updated'], status['eta_hours'])}"
         ),
+        _gpu_line(status["sites"]),
         "",
         f"{'site':<10}{'running':>8}{'waiting':>8}{'queue':>7}{'claimed':>8}",
     ]
@@ -57,6 +58,12 @@ def render(status: dict) -> str:
     )
     lines.extend(_notes(status))
     return "\n".join(lines)
+
+
+def _gpu_line(sites: dict) -> str:
+    running = sum(row["running"] for row in sites.values())
+    waiting = sum(row["waiting"] for row in sites.values())
+    return f"GPUs running {running}, waiting {waiting}"
 
 
 def _notes(status: dict) -> list[str]:

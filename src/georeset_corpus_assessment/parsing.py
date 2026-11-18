@@ -10,9 +10,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 FINAL_PATTERN = re.compile(
-    r"^\s*\W*FINAL\W*\s*:\s*(?P<body>.*?)\s*$",
+    r"\bFINAL\W*?:\s*(?P<body>[^\n]*?)\s*$",
     re.IGNORECASE | re.MULTILINE,
 )
+END_OF_THINKING = "</think>"
 _STRIP_CHARS = " \t*`'\"[]()."
 _NONE_WORDS = frozenset({"", "none"})
 
@@ -27,13 +28,16 @@ class Prediction:
 
 
 def parse_prediction(text: str, valid: frozenset[str]) -> Prediction:
-    """Read the last ``FINAL:`` line and keep identifiers present in ``valid``.
+    """Read the last ``FINAL:`` of the answer and keep identifiers in ``valid``.
 
+    Only the text after the last ``</think>`` is the answer: a ``FINAL:`` in
+    the reasoning is a draft. ``FINAL:`` may follow other text on its line.
     Duplicates are removed and the answer order is kept. Tokens outside
-    ``valid`` are returned as ``invalid``. A missing ``FINAL:`` line is an
-    error. A truncated answer is checked by the caller.
+    ``valid`` are returned as ``invalid``. A missing ``FINAL:`` is an error.
+    A truncated answer is checked by the caller.
     """
-    matches = FINAL_PATTERN.findall(text)
+    answer = text.rsplit(END_OF_THINKING, 1)[-1]
+    matches = FINAL_PATTERN.findall(answer)
     if not matches:
         return Prediction(identifiers=(), invalid=(), error="no_final_line")
     body = matches[-1].strip(_STRIP_CHARS)

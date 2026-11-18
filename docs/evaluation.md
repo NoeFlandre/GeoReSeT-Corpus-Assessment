@@ -1,4 +1,4 @@
-# EUNIS evaluation with LFM3-1.7B
+# EUNIS evaluation with Qwen3.5-9B
 
 The model reads one sentence and names the finest-level EUNIS classes of the
 polygon it describes. Results roll up to coarser levels. Everything runs on
@@ -13,8 +13,11 @@ Grid'5000; the laptop only edits code, runs `make check` and uses ssh.
 2. **Order** (`round_robin`): seeded round-robin across H3 cells. Every round
    takes one sentence per cell that still has sentences, so any prefix stays
    balanced. The run keeps the first 100,000 positions.
-3. **Answer** (`georeset work`): vLLM, greedy with repetition penalty 1.1 (the
-   model's generation default), with reasoning, up to 4,096 new tokens, zero-shot prompt with the full finest-level legend.
+3. **Answer** (`georeset work`): vLLM, greedy, repetition penalty 1.1, the chat
+   template's thinking mode off, up to 4,096 new tokens. Prompt `zero-shot-v2`:
+   the habitats of the area around the place, one line per class with its full
+   EUNIS path, the unnamed map classes described, `NODATA` left out. The answer
+   is the last `FINAL:` after any `</think>`.
 4. **Score** (`georeset finalize`): micro and macro F1 at levels 1, 2 and 3 on
    the first 1,000, 10,000 and 100,000 positions, against an always-most-frequent
    baseline. A parent class is positive when any of its children is positive.
@@ -26,9 +29,13 @@ recorded.
 
 ## Pinned inputs
 
-All in `settings.py`: source dataset revision, model `LiquidAI/LFM3-1.7B` and
+All in `settings.py`: source dataset revision, model `Qwen/Qwen3.5-9B` and
 revision (bfloat16), `vllm==0.34.0` (locked in `uv.lock`, extra `gpu`), seed 42.
-vLLM 0.34 cannot load GGUF files, so the safetensors checkpoint is served.
+
+Prompt and model were chosen on the first 1,000 sentences. Micro F1 at level
+3: LFM3-1.7B with prompt v1 0.097, with v2 0.160; Qwen3.5-9B with v2 0.159,
+but 0.352 at level 1 against 0.220. Gemma 4 26B-A4B with v2 scored close to
+Qwen (0.331 at level 1) and needs 80 GB GPUs.
 
 ## Work distribution
 
@@ -50,9 +57,9 @@ jobs, and no more than the remaining items need. A cluster whose workers fail
 twice in a row is blocked for two hours. When every item is collected it scores,
 writes the card and publishes, then cancels its successor job.
 
-Each worker (`scripts/g5k/worker.sh`) copies the packed environment from Nancy
-and the model from Rennes to node-local storage, so no home holds both and
-none goes over its quota. It claims enough items for about twice the engine's
+Each site's home holds the packed environment and the model (about 22 GB, under
+the 25 GB quota), so a worker (`scripts/g5k/worker.sh`) copies both from its own
+site to node-local storage, with no traffic between sites. It claims enough items for about twice the engine's
 batch, stops claiming 20 minutes before its walltime, and leaves after ten
 idle minutes.
 

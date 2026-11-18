@@ -5,18 +5,19 @@ from georeset_corpus_assessment.pipeline import (
     build_rows,
     interpret,
 )
+from georeset_corpus_assessment.prompt import candidates
 from support import CONFIG, make_order
 
 
 def test_interpret_treats_truncation_as_an_error(legend: Legend) -> None:
-    valid = frozenset(legend.finest_identifiers())
+    valid = frozenset(c.identifier for c in candidates(legend))
     truncated = interpret(Generation("FINAL: MA211", "length"), valid)
     assert truncated.identifiers == ()
     assert truncated.error == "truncated"
 
 
 def test_interpret_parses_a_complete_answer(legend: Legend) -> None:
-    valid = frozenset(legend.finest_identifiers())
+    valid = frozenset(c.identifier for c in candidates(legend))
     answer = interpret(Generation("FINAL: MA211", "stop"), valid)
     assert answer.identifiers == ("MA211",)
 

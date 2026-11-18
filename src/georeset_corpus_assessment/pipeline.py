@@ -8,7 +8,11 @@ from typing import TYPE_CHECKING, Protocol
 import polars as pl
 
 from georeset_corpus_assessment.parsing import Prediction, parse_prediction
-from georeset_corpus_assessment.prompt import PROMPT_VERSION, build_messages
+from georeset_corpus_assessment.prompt import (
+    PROMPT_VERSION,
+    build_messages,
+    candidates,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -66,7 +70,7 @@ def build_rows(
     created_at: str,
 ) -> pl.DataFrame:
     """Return one result row per sentence of the batch."""
-    valid = frozenset(legend.finest_identifiers())
+    valid = frozenset(c.identifier for c in candidates(legend))
     rows = []
     for sentence, generation in zip(
         batch.iter_rows(named=True), generations, strict=True

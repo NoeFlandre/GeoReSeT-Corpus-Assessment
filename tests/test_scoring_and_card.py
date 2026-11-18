@@ -2,7 +2,13 @@ from pathlib import Path
 
 import polars as pl
 
-from georeset_corpus_assessment.card import COLUMNS, level_counts, render, results_table
+from georeset_corpus_assessment.card import (
+    COLUMNS,
+    _levels,
+    level_counts,
+    render,
+    results_table,
+)
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.pipeline import RESULT_SCHEMA, Generation, build_rows
 from georeset_corpus_assessment.publish import (
@@ -61,11 +67,13 @@ def test_card_explains_task_prompt_results_and_columns(legend: Legend) -> None:
     card = render(metrics, summarize(rows), legend, pool=10)
     assert card.startswith("---\n")
     assert "config_name: predictions" in card
-    assert "On the first 1 sentences only: micro F1" in card
+    assert "Scores on the first 1 sentences are in `metrics.parquet`." in card
     assert "| Classes the model can choose from | 3 |" in card
     assert "1 level-3 classes (for example `MA211` Saltmarsh)" in card
     assert "`URBAN`, `MA22`" in card
     assert "at level 1, `MA211` counts as `MA2`" in card
+    assert "names fewer classes than the map shows (0.33 against 1.00" in card
+    assert "It beats the one-word baseline on micro F1 at no level" in card
     assert "[system]" in card
     assert "FINAL: none" in card
     assert "(3 classes in total, one per line)" in card
@@ -77,6 +85,12 @@ def test_card_explains_task_prompt_results_and_columns(legend: Legend) -> None:
 def test_every_result_column_is_described() -> None:
     names = [name for group in COLUMNS for name in group.split(", ")]
     assert names == list(RESULT_SCHEMA)
+
+
+def test_levels_text_names_some_every_or_no_level() -> None:
+    assert _levels([]) == "at no level"
+    assert _levels([1]) == "at level 1 only"
+    assert _levels([1, 2, 3]) == "at every level"
 
 
 def test_level_counts_follow_the_tree(legend: Legend) -> None:

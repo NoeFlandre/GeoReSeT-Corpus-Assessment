@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.legend import MAX_LEVEL
-from georeset_corpus_assessment.prompt import build_messages
+from georeset_corpus_assessment.prompt import build_messages, candidates
 
 if TYPE_CHECKING:
     import polars as pl
@@ -60,23 +60,50 @@ def results_table(metrics: pl.DataFrame, prefix: int) -> str:
     return "\n".join(lines)
 
 
-def results_section(metrics: pl.DataFrame) -> str:
-    """Return the table of the full run, then one line per smaller sample."""
+def results_section(metrics: pl.DataFrame, summary: Summary) -> str:
+    """Return the table of the full run, the takeaway, and where smaller samples are."""
     prefixes = sorted(set(metrics["prefix"].to_list()))
-    lines = [results_table(metrics, prefixes[-1]), ""]
-    lines.extend(
-        f"- On the first {prefix:,} sentences only: micro F1 "
-        f"{_level_score(metrics, prefix):.3f} at level {MAX_LEVEL}."
-        for prefix in prefixes[:-1]
-    )
-    return "\n".join(lines).rstrip()
+    smaller = " and ".join(f"{prefix:,}" for prefix in prefixes[:-1])
+    lines = [
+        results_table(metrics, prefixes[-1]),
+        "",
+        f"**In short:** {takeaway(metrics, summary)}",
+    ]
+    if smaller:
+        lines += [
+            "",
+            f"Scores on the first {smaller} sentences are in `metrics.parquet`.",
+        ]
+    return "\n".join(lines)
 
 
-def _level_score(metrics: pl.DataFrame, prefix: int) -> float:
-    rows = metrics.filter(
-        (metrics["prefix"] == prefix) & (metrics["level"] == MAX_LEVEL)
+def takeaway(metrics: pl.DataFrame, summary: Summary) -> str:
+    """Return the plain-words summary of the full run against the baseline."""
+    rows = metrics.filter(metrics["prefix"] == metrics["prefix"].max()).sort("level")
+    micro, macro = _wins(rows, "micro_f1"), _wins(rows, "macro_f1")
+    amount = (
+        "more"
+        if summary.predicted_per_sentence > summary.gold_per_sentence
+        else "fewer"
     )
-    return float(rows["micro_f1"][0])
+    return (
+        f"the model names {amount} classes than the map shows "
+        f"({summary.predicted_per_sentence:.2f} against {summary.gold_per_sentence:.2f} per sentence). "
+        f"It beats the one-word baseline on micro F1 {_levels(micro)} and on macro F1 {_levels(macro)}. "
+        "Macro F1 favours the model because the baseline never names a rare class."
+    )
+
+
+def _wins(rows: pl.DataFrame, column: str) -> list[int]:
+    return rows.filter(rows[column] > rows[f"baseline_{column}"])["level"].to_list()
+
+
+def _levels(levels: list[int]) -> str:
+    if not levels:
+        return "at no level"
+    if len(levels) == MAX_LEVEL:
+        return "at every level"
+    return "at level " + " and ".join(str(level) for level in levels) + " only"
 
 
 def prompt_example(legend: Legend) -> str:
@@ -89,7 +116,15 @@ def prompt_example(legend: Legend) -> str:
     head = lines[: lines.index(classes[0])]
     tail = lines[lines.index(classes[-1]) + 1 :]
     return "\n".join(
-        ["[system]", system["content"], "", "[user]", *head, *shown, *tail]
+        [
+            "[system]",
+            system["content"],
+            "",
+            "[user]",
+            *head,
+            *shown,
+            *tail,
+        ]
     )
 
 
@@ -113,7 +148,7 @@ COLUMNS = {
     "position": "Position in the sampling order (0 to 99,999)",
     "gold_codes": "True classes, as EUNIS map codes",
     "gold_identifiers": "True classes, as EUNIS identifiers",
-    "raw_output": "Full model answer, with its reasoning",
+    "raw_output": "Full model answer",
     "finish_reason": "`stop` (answer ended) or `length` (cut at the token limit)",
     "predicted": "Classes the model named that exist in the list",
     "invalid": "Names the model gave that are not in the list",
@@ -145,13 +180,13 @@ def _code_list(classes: list[EunisClass]) -> str:
 def render(metrics: pl.DataFrame, summary: Summary, legend: Legend, pool: int) -> str:
     """Return the full README of the results dataset."""
     counts = level_counts(legend)
-    finest = legend.finest_classes()
+    finest = candidates(legend)
     broad, example = _broad_and_example(finest)
     truncated = 100 * summary.truncated / summary.sentences
     body = f"""
 # GeoReSeT Corpus Assessment
 
-Can a small language model tell what kind of habitat a place is, from one sentence about it?
+Can a language model tell what kind of habitat a place is, from one sentence about it?
 
 [`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}) read {summary.sentences:,} English sentences about places in Europe, taken from websites, Wikipedia, Wikivoyage and descriptions linked to OpenStreetMap places. For each sentence it named the EUNIS habitat classes it thought the place has. We compare its answer with the [EUNIS habitat map]({LEGEND_RECORD}) at that place.
 
@@ -169,9 +204,7 @@ Can a small language model tell what kind of habitat a place is, from one senten
 
 F1 goes from 0 to 1, higher is better. **Micro F1** pools all answers, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones. The **baseline** always answers `{summary.baseline_class}`, the most common true class (in {summary.baseline_share:.0%} of sentences).
 
-{results_section(metrics)}
-
-**In short:** the model names far fewer classes than the map shows and is often wrong, so it scores below the one-word baseline on micro F1. It only beats it on macro F1, because the baseline never names a rare class.
+{results_section(metrics, summary)}
 
 ## Task
 
@@ -188,12 +221,12 @@ Zero-shot: no examples. The full list of {len(finest)} classes is in every promp
 {prompt_example(legend)}
 ```
 
-The last `FINAL:` line is read. Names not in the list are dropped (kept in `invalid`). An answer without a `FINAL:` line, or cut at the token limit, counts as an empty answer.
+The last `FINAL:` line is read. Names not in the list are dropped (kept in `invalid`). An answer without a `FINAL:` line, or cut at the token limit, counts as empty.
 
 ## Settings
 
 - **Model:** `{settings.MODEL_ID}`, revision `{_short(settings.MODEL_REVISION)}`, {settings.DTYPE}.
-- **Decoding:** greedy (always the most likely token), repetition penalty {settings.REPETITION_PENALTY} (the model's default), up to {settings.MAX_NEW_TOKENS:,} new tokens. The model reasons before answering.
+- **Decoding:** greedy (always the most likely token), repetition penalty {settings.REPETITION_PENALTY}, up to {settings.MAX_NEW_TOKENS:,} new tokens. The chat template's thinking mode is off, but the model still reasons briefly in its answer before the `FINAL:` line.
 - **Engine:** `{settings.ENGINE}`, on Grid'5000 GPUs.
 
 ## Sentences

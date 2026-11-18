@@ -2,8 +2,8 @@
 # OAR CPU job on the home site, run once (rerun after a lockfile or model change):
 #   oarsub -q abaca -p gpu_count=0 -l core=16,walltime=4:00 -n gr-prep \
 #     -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err "bash gr-eval/code/scripts/g5k/prepare.sh"
-# Builds the Python environment and packs it on ENV_SITE, downloads the model to
-# MODEL_SITE, and builds the sentence order and legend, copied to every site.
+# Builds and packs the Python environment, downloads the model, and builds the
+# sentence order and legend; all four are copied to every site.
 # Each step is skipped when its READY fingerprint is current.
 set -euo pipefail
 source "$HOME/gr-eval/code/scripts/g5k/common.sh"
@@ -24,7 +24,7 @@ setting() {
     "from georeset_corpus_assessment import settings; print(settings.$1)"
 }
 
-# 1. Environment, packed on this site (ENV_SITE).
+# 1. Environment, packed here.
 ENV_PRINT="$(sha256sum uv.lock | cut -c1-16)"
 mkdir -p "$ROOT/env"
 if [ "$(cat "$ROOT/env/READY" 2>/dev/null)" != "$ENV_PRINT" ]; then
@@ -33,25 +33,31 @@ if [ "$(cat "$ROOT/env/READY" 2>/dev/null)" != "$ENV_PRINT" ]; then
   echo "$ENV_PRINT" > "$ROOT/env/READY"
 fi
 
-# 2. Model, stored on MODEL_SITE only.
+# 2. Model, downloaded here.
 MODEL_ID="$(setting MODEL_ID)"
 MODEL_REV="$(setting MODEL_REVISION)"
 MODEL_PRINT="$MODEL_ID@$MODEL_REV"
-if [ "$(ssh "$MODEL_SITE.grid5000.fr" cat gr-eval/model/READY 2>/dev/null)" != "$MODEL_PRINT" ]; then
-  "$VENV/bin/hf" download "$MODEL_ID" --revision "$MODEL_REV" --local-dir "$B/model" \
+if [ "$(cat "$ROOT/model/READY" 2>/dev/null)" != "$MODEL_PRINT" ]; then
+  rm -rf "$ROOT/model"
+  "$VENV/bin/hf" download "$MODEL_ID" --revision "$MODEL_REV" --local-dir "$ROOT/model" \
     --exclude "assets/*" --exclude ".eval_results/*" > /dev/null
-  rm -rf "$B/model/.cache"
-  rsync -a --delete "$B/model/" "$MODEL_SITE.grid5000.fr:gr-eval/model/"
-  ssh "$MODEL_SITE.grid5000.fr" "echo '$MODEL_PRINT' > gr-eval/model/READY"
+  rm -rf "$ROOT/model/.cache"
+  echo "$MODEL_PRINT" > "$ROOT/model/READY"
 fi
 
-# 3. Sentence order and legend, copied to every site.
+# 3. Sentence order and legend; then everything is copied to every site.
 if [ ! -s "$ROOT/order.parquet" ]; then
   georeset prepare --root "$ROOT"
   rm -f "$ROOT/eunis_legend_detailed.csv"
 fi
+# Copy to every other site in parallel; an unreachable site is reported, not fatal.
+copy_to() {
+  rsync -a --delete -e "ssh -o ConnectTimeout=20" "$ROOT/env" "$ROOT/model" \
+    "$ROOT/order.parquet" "$ROOT/legend.parquet" "$ROOT/pool.json" "$1.grid5000.fr:gr-eval/" \
+    && echo "copied to $1" || echo "NOT copied to $1"
+}
 for site in $SITES; do
-  [ "$site" = "$HOME_SITE" ] && continue
-  rsync -a "$ROOT/order.parquet" "$ROOT/legend.parquet" "$site.grid5000.fr:gr-eval/"
+  [ "$site" = "$HOME_SITE" ] || copy_to "$site" &
 done
+wait
 echo "prepared: env $ENV_PRINT, model $MODEL_PRINT"

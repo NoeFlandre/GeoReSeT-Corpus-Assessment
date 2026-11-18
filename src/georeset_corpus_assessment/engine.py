@@ -49,7 +49,12 @@ class VllmEngine:  # pragma: no cover
 
     def generate(self, prompts: Sequence[list[dict[str, str]]]) -> list[Generation]:
         """Answer every chat prompt greedily, in the input order."""
-        outputs = self._llm.chat(list(prompts), self._params, use_tqdm=False)
+        outputs = self._llm.chat(
+            list(prompts),
+            self._params,
+            use_tqdm=False,
+            chat_template_kwargs={"enable_thinking": settings.ENABLE_THINKING},
+        )
         return [
             Generation(
                 text=output.outputs[0].text,

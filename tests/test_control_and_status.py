@@ -153,6 +153,7 @@ def test_status_renders_progress_sites_and_notes() -> None:
     }
     text = render(status)
     assert "25 / 100 (25.0%)" in text
+    assert "GPUs running 2, waiting 1" in text
     assert "ETA Tue 13:30 (in 1.5 h)" in text
     assert "gres 2/1" in text
     assert "blocked: grat" in text

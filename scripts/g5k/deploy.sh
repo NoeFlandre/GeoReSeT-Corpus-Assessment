@@ -14,7 +14,7 @@ ssh -J "$LOGIN@access.grid5000.fr" "$LOGIN@nancy.grid5000.fr" "
   mkdir -p gr-eval/logs gr-eval/outbox gr-eval/queue
   for site in $SITES; do
     [ \$site = nancy ] && continue
-    ssh \$site.grid5000.fr mkdir -p gr-eval/logs gr-eval/outbox gr-eval/queue
-    rsync -a --delete gr-eval/code/ \$site.grid5000.fr:gr-eval/code/
+    ssh -o ConnectTimeout=20 \$site.grid5000.fr mkdir -p gr-eval/logs gr-eval/outbox gr-eval/queue \
+      && rsync -a --delete gr-eval/code/ \$site.grid5000.fr:gr-eval/code/ \
+      && echo \"deployed to \$site\" || echo \"NOT deployed to \$site\"
   done"
-echo "deployed to $SITES"
