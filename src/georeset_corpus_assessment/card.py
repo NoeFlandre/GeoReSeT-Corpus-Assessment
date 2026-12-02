@@ -339,6 +339,16 @@ def front_matter(configs: str) -> str:
     return META.format(configs=configs)
 
 
+def experiment_sections(knn: KnnResults | None, places: PlaceResults | None) -> str:
+    """Return the sections of the nearest-neighbour experiments that ran."""
+    return (knn_section(knn) if knn else "") + (place_section(places) if places else "")
+
+
+def experiment_configs(knn: KnnResults | None, places: PlaceResults | None) -> str:
+    """Return the dataset configs of the nearest-neighbour experiments that ran."""
+    return (KNN_CONFIGS if knn else "") + (PLACE_CONFIGS if places else "")
+
+
 def render(  # noqa: PLR0913
     metrics: pl.DataFrame,
     summary: Summary,
@@ -414,7 +424,7 @@ The last `FINAL:` line is read. Names not in the list are dropped (kept in `inva
 - **Decoding:** greedy (always the most likely token), repetition penalty {settings.REPETITION_PENALTY}, up to {settings.MAX_NEW_TOKENS:,} new tokens. The chat template's thinking mode is off, but the model still reasons briefly in its answer before the `FINAL:` line.
 - **Engine:** `{settings.ENGINE}`, on Grid'5000 GPUs.
 
-{knn_section(knn) if knn else ""}{place_section(places) if places else ""}
+{experiment_sections(knn, places)}
 ## Files
 
 - `data/item-NNNNN.parquet`: experiment 1, {settings.ITEM_SIZE} sentences per file, in sampling order.
@@ -431,5 +441,5 @@ The last `FINAL:` line is read. Names not in the list are dropped (kept in `inva
 
 Code: [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment).
 """
-    configs = (KNN_CONFIGS if knn else "") + (PLACE_CONFIGS if places else "")
+    configs = experiment_configs(knn, places)
     return front_matter(BASE_CONFIGS + configs) + body

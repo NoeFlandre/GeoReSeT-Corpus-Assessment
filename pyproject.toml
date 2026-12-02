@@ -15,6 +15,8 @@ dependencies = [
 [project.optional-dependencies]
 # GPU workers only; installed on Grid'5000 with `uv sync --extra gpu`.
 gpu = ["vllm==0.34.0 ; sys_platform == 'linux'"]
+# EUNIS ground truth from the raster (labelling.py); installed with `--extra labelling`.
+labelling = ["pyproj>=3.6", "rasterio>=1.4", "shapely>=2.0"]
 
 [project.scripts]
 georeset = "georeset_corpus_assessment.cli:main"
@@ -26,6 +28,9 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "coverage>=7.17.3",
+    "pyproj>=3.6",
+    "rasterio>=1.4",
+    "shapely>=2.0",
     "mkdocs-material>=9.8.1",
     "mutmut>=3.8.1",
     "pylint>=4.1.4",

@@ -115,20 +115,26 @@ def configs_for(variant: Variant) -> str:
     """
     folder = variant_prefix(variant.landuse, variant.labelling_round)
     name = _config_name(variant)
+    return "".join(
+        f"- config_name: {name}-{experiment}\n  data_files: {folder}{path}\n"
+        f"{_default_flag(variant, experiment)}"
+        for experiment, path in _config_files(variant)
+    )
+
+
+def _config_files(variant: Variant) -> list[tuple[str, str]]:
+    """Return the (experiment, file) pairs that the pool has."""
+    if variant.knn is None:
+        return [item for item in CONFIG_FILES if item[0] in _LLM_EXPERIMENTS]
+    return list(CONFIG_FILES)
+
+
+def _default_flag(variant: Variant, experiment: str) -> str:
+    """Return the default marker for the yes predictions of the default round."""
     is_default = variant.labelling_round == settings.DEFAULT_ROUND
-    lines = []
-    for experiment, path in CONFIG_FILES:
-        if variant.knn is None and experiment not in _LLM_EXPERIMENTS:
-            continue
-        default = (
-            "  default: true\n"
-            if is_default and variant.landuse == "yes" and experiment == "predictions"
-            else ""
-        )
-        lines.append(
-            f"- config_name: {name}-{experiment}\n  data_files: {folder}{path}\n{default}"
-        )
-    return "".join(lines)
+    if is_default and variant.landuse == "yes" and experiment == "predictions":
+        return "  default: true\n"
+    return ""
 
 
 def _config_name(variant: Variant) -> str:
@@ -154,7 +160,7 @@ def knn_sections(yes: Variant, no: Variant) -> str:
 
 ## Experiment 3: nearest neighbours per place
 
-{knn_table(_all_places(yes), _all_places(no))}"""
+{knn_table(_all_places(yes_places), _all_places(no_places))}"""
 
 
 def _knn_count(variant: Variant, key: str) -> str:
@@ -250,11 +256,8 @@ def _scores(yes: pl.DataFrame, no: pl.DataFrame, prefix: str, **keys: int) -> li
     ]
 
 
-def _all_places(variant: Variant) -> pl.DataFrame:
-    if variant.places is None:
-        msg = "this pool has no nearest-neighbour places experiment"
-        raise ValueError(msg)
-    return variant.places.metrics.filter(pl.col("bucket") == ALL)
+def _all_places(places: PlaceResults) -> pl.DataFrame:
+    return places.metrics.filter(pl.col("bucket") == ALL)
 
 
 def _full_run(metrics: pl.DataFrame) -> pl.DataFrame:
