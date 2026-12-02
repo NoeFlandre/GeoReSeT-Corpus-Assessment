@@ -1,0 +1,257 @@
+"""K-nearest-neighbour evaluation over a geographic train/test split.
+
+Each sentence's H3 resolution-5 cell has one resolution-2 parent (about
+87,000 km²). A seeded share of those parents is the test area: test sentences
+are the LLM-eval sentences inside it, training sentences are every pool
+sentence outside it, so no test place has a training neighbour in its region.
+Training sentences whose text also appears in test are dropped, so a test
+answer never comes from a copy of itself. A test sentence takes every class
+held by at least a share of its k nearest training sentences, or the most held
+class when none reaches that share.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Protocol
+
+import h3
+import numpy as np
+import polars as pl
+
+from georeset_corpus_assessment.sampling import stable_key
+from georeset_corpus_assessment.scoring import most_frequent_gold, score_rows
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Sequence
+
+    from georeset_corpus_assessment.legend import Legend
+
+SPLIT_RESOLUTION = 2
+TEST_SHARE = 0.2
+KS = (1, 5, 10, 25, 50)
+VOTE_SHARE = 0.5
+
+
+def parent_cell(cell: str) -> str:
+    """Return the resolution-2 ancestor of an H3 cell."""
+    return h3.cell_to_parent(cell, SPLIT_RESOLUTION)
+
+
+def choose_test_area(parents: Iterable[str], seed: int, share: float) -> frozenset[str]:
+    """Return a seeded share of the distinct parent cells: the test area."""
+    distinct = sorted(set(parents), key=lambda parent: stable_key(seed, parent))
+    return frozenset(distinct[: round(len(distinct) * share)])
+
+
+def with_parent(frame: pl.DataFrame) -> pl.DataFrame:
+    """Add the resolution-2 ``parent`` of each row's ``cell``."""
+    parents = [parent_cell(cell) for cell in frame["cell"].to_list()]
+    return frame.with_columns(pl.Series("parent", parents, dtype=pl.String))
+
+
+@dataclass(frozen=True)
+class Split:
+    """Training pool rows, test order rows, and the training copies dropped."""
+
+    train: pl.DataFrame
+    test: pl.DataFrame
+    dropped_copies: int
+
+
+def split(pool: pl.DataFrame, order: pl.DataFrame, area: frozenset[str]) -> Split:
+    """Return the training pool rows outside the test area and the test order rows."""
+    in_test = pl.col("parent").is_in(list(area))
+    test = with_parent(order).filter(in_test)
+    outside = with_parent(pool).filter(~in_test)
+    train = outside.filter(~pl.col("text").is_in(test["text"].unique().to_list()))
+    return Split(train, test, outside.height - train.height)
+
+
+def fill_by_text(texts: pl.DataFrame, vectors: pl.DataFrame) -> pl.DataFrame:
+    """Give rows without a stored vector the vector of a row with the same text.
+
+    The corpus stores one vector per distinct text, under its first id.
+    """
+    by_text = texts.join(vectors, on="id").select("text", "vector").unique("text")
+    return texts.join(by_text, on="text").select("id", "vector")
+
+
+def vote(neighbour_labels: Sequence[Sequence[str]], share: float) -> list[str]:
+    """Return the classes held by at least ``share`` of the neighbours."""
+    counts = _holders(neighbour_labels)
+    needed = share * len(neighbour_labels)
+    chosen = sorted(label for label, count in counts.items() if count >= needed)
+    return chosen or [min(counts.items(), key=lambda item: (-item[1], item[0]))[0]]
+
+
+def predict(
+    test: pl.DataFrame,
+    train: pl.DataFrame,
+    neighbours: np.ndarray,
+    ks: Sequence[int],
+    share: float,
+) -> pl.DataFrame:
+    """Return one row per test sentence and k, with its predicted classes.
+
+    ``neighbours`` holds, for each test row, training row indices nearest first.
+    """
+    if max(ks) > neighbours.shape[1]:
+        msg = "k is larger than the neighbours found"
+        raise ValueError(msg)
+    labels = train["gold_identifiers"].to_list()
+    rows = [
+        {
+            "id": sentence_id,
+            "k": k,
+            "gold_identifiers": gold,
+            "predicted": vote([labels[i] for i in nearest[:k]], share),
+        }
+        for sentence_id, gold, nearest in zip(
+            test["id"].to_list(),
+            test["gold_identifiers"].to_list(),
+            neighbours.tolist(),
+            strict=True,
+        )
+        for k in ks
+    ]
+    return pl.DataFrame(rows)
+
+
+def _holders(neighbour_labels: Sequence[Sequence[str]]) -> Counter[str]:
+    """Count, for each class, how many neighbours hold it."""
+    return Counter(label for labels in neighbour_labels for label in set(labels))
+
+
+def default_baseline(predictions: pl.DataFrame) -> str:
+    """Return the most frequent true class among the smallest-k predictions."""
+    baseline, _ = most_frequent_gold(
+        predictions.filter(pl.col("k") == predictions["k"].min())
+    )
+    return baseline
+
+
+def score_knn(
+    predictions: pl.DataFrame, legend: Legend, baseline: str | None = None
+) -> pl.DataFrame:
+    """Return one row per k and level, against the most frequent class."""
+    if baseline is None:
+        baseline = default_baseline(predictions)
+    rows = [
+        {"k": k, **row}
+        for k in sorted(predictions["k"].unique().to_list())
+        for row in score_rows(predictions.filter(pl.col("k") == k), legend, baseline)
+    ]
+    return pl.DataFrame(rows)
+
+
+class Nearest(Protocol):
+    """Return, for each query row, its k most similar keys and their similarities."""
+
+    def __call__(
+        self, queries: np.ndarray, keys: np.ndarray, k: int
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Search ``keys`` for every row of ``queries``, nearest first."""
+        ...
+
+
+@dataclass(frozen=True)
+class Sets:
+    """The sentences of one split, each with its vector and gold classes.
+
+    ``test_area`` holds every pool sentence inside the test regions, so a test
+    place can be rebuilt from all its sentences.
+    """
+
+    train: pl.DataFrame
+    test: pl.DataFrame
+    test_area: pl.DataFrame
+    summary: dict[str, int]
+    regions: pl.DataFrame
+
+
+@dataclass(frozen=True)
+class Report:
+    """Everything one KNN run produces."""
+
+    predictions: pl.DataFrame
+    neighbours: pl.DataFrame
+    metrics: pl.DataFrame
+
+
+def regions(pool: pl.DataFrame, area: frozenset[str]) -> pl.DataFrame:
+    """Return every parent cell of the pool and whether it is a test region."""
+    parents = sorted(set(with_parent(pool)["parent"].to_list()))
+    return pl.DataFrame({"parent": parents, "test": [p in area for p in parents]})
+
+
+def build_sets(
+    pool: pl.DataFrame,
+    order: pl.DataFrame,
+    vectors: pl.DataFrame,
+    *,
+    legend: Legend,
+    area: frozenset[str],
+) -> Sets:
+    """Split by region and attach each sentence's vector from ``vectors``."""
+    pool, order = _with_gold(pool, legend), _with_gold(order, legend)
+    parts = split(pool, order, area)
+    filled = fill_by_text(pool.select("id", "text"), vectors)
+    train, test = parts.train.join(filled, on="id"), parts.test.join(filled, on="id")
+    test_area = with_parent(pool).filter(pl.col("parent").is_in(list(area)))
+    summary = {
+        "test_sentences": test.height,
+        "test_without_vector": parts.test.height - test.height,
+        "train_sentences": train.height,
+        "train_dropped_copies": parts.dropped_copies,
+        "train_without_vector": parts.train.height - train.height,
+        "test_cells": parts.test["parent"].n_unique(),
+        "train_cells": parts.train["parent"].n_unique(),
+    }
+    return Sets(
+        train, test, test_area.join(filled, on="id"), summary, regions(pool, area)
+    )
+
+
+def evaluate(
+    train: pl.DataFrame,
+    test: pl.DataFrame,
+    *,
+    nearest: Nearest,
+    ks: Sequence[int] = KS,
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Return the predictions per test row and k, and each test row's neighbours."""
+    found, similarities = nearest(_matrix(test), _matrix(train), max(ks))
+    predictions = predict(test, train, found, ks, VOTE_SHARE)
+    neighbours = pl.DataFrame(
+        {
+            "id": test["id"],
+            "neighbours": np.asarray(train["id"].to_list())[found].tolist(),
+            "similarities": similarities.astype(np.float32).tolist(),
+        }
+    )
+    return predictions, neighbours
+
+
+def run_knn(
+    sets: Sets, *, legend: Legend, nearest: Nearest, ks: Sequence[int] = KS
+) -> Report:
+    """Experiment 2: each test sentence against the sentences of other regions."""
+    predictions, neighbours = evaluate(sets.train, sets.test, nearest=nearest, ks=ks)
+    return Report(predictions, neighbours, score_knn(predictions, legend))
+
+
+def _with_gold(frame: pl.DataFrame, legend: Legend) -> pl.DataFrame:
+    gold = [
+        sorted(legend.identifiers_for_codes(codes))
+        for codes in frame["gold_codes"].to_list()
+    ]
+    return frame.with_columns(
+        pl.Series("gold_identifiers", gold, dtype=pl.List(pl.String))
+    )
+
+
+def _matrix(frame: pl.DataFrame) -> np.ndarray:
+    """Return the ``vector`` column, a fixed-width array, as one 2-D array."""
+    return frame["vector"].to_numpy()

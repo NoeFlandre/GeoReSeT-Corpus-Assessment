@@ -42,3 +42,20 @@ def test_missing_final_line_is_an_error() -> None:
     prediction = parse_prediction("I think it is MA211.", VALID)
     assert prediction.identifiers == ()
     assert prediction.error == "no_final_line"
+
+
+def test_reads_the_answer_after_the_reasoning_not_a_draft_in_it() -> None:
+    text = "FINAL: URBAN, MA22\nWait. Thus FINAL: none.</think>FINAL: MA211"
+    assert parse_prediction(text, VALID).identifiers == ("MA211",)
+
+
+def test_final_may_follow_other_text_on_its_line() -> None:
+    text = "Draft FINAL: URBAN\nSo the answer is FINAL: none"
+    prediction = parse_prediction(text, VALID)
+    assert prediction.identifiers == ()
+    assert prediction.error is None
+
+
+def test_a_draft_in_the_reasoning_is_not_an_answer() -> None:
+    prediction = parse_prediction("FINAL: URBAN</think>I cannot tell.", VALID)
+    assert prediction.error == "no_final_line"

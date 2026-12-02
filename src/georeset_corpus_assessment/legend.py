@@ -52,14 +52,14 @@ class Legend:
         """Yield every class, ordered by map code."""
         return iter(sorted(self._by_code.values(), key=lambda c: c.code))
 
-    def finest_identifiers(self) -> tuple[str, ...]:
-        """Return the identifiers of the finest-level classes, sorted."""
-        return self._finest
-
     def finest_classes(self) -> list[EunisClass]:
         """Return the finest-level classes, ordered by map code."""
-        finest = set(self._finest)
+        finest = self._finest
         return [c for c in self if c.identifier in finest]
+
+    def lineage(self, item: EunisClass) -> list[EunisClass]:
+        """Return the class and its ancestors that are in the legend, broadest first."""
+        return [self._by_identifier[i] for i in item.path if i in self._by_identifier]
 
     def identifier_for_code(self, code: int) -> str:
         """Return the identifier of a map code."""
@@ -94,10 +94,9 @@ def _index_by_identifier(classes: list[EunisClass]) -> dict[str, EunisClass]:
     return index
 
 
-def _finest_identifiers(classes: list[EunisClass]) -> tuple[str, ...]:
+def _finest_identifiers(classes: list[EunisClass]) -> frozenset[str]:
     parents = {c.path[:k] for c in classes for k in range(1, c.depth)}
-    leaves = [c.identifier for c in classes if c.path not in parents]
-    return tuple(sorted(leaves))
+    return frozenset(c.identifier for c in classes if c.path not in parents)
 
 
 def load_legend(table: pl.DataFrame) -> Legend:

@@ -1,0 +1,199 @@
+"""EUNIS ground truth from the wall-to-wall raster: polygons and points.
+
+Ported from GeoReSeT-Corpus-Eval at commit 0f8d706 (scripts/label_polygons_shares.py,
+src/georeset_corpus_eval/raster.py, label_coordinates.py). The labelling works in the
+raster's CRS (EPSG:3035); callers project WGS84 geometries first with `to_raster_crs`.
+rasterio, shapely and pyproj load where used, so the GPU workers never import them.
+"""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from rasterio.coords import BoundingBox
+    from rasterio.io import DatasetReader
+    from shapely.geometry import Point
+    from shapely.geometry.base import BaseGeometry
+
+NODATA = 65535
+RASTER_CRS = "EPSG:3035"
+WGS84 = "EPSG:4326"
+
+
+@dataclass(frozen=True)
+class Label:
+    """The EUNIS label of one polygon or point, or the reason it has none."""
+
+    codes: tuple[int, ...] = ()
+    shares: tuple[float, ...] = ()
+    max_code: int | None = None
+    method: str | None = None
+    reason: str | None = None
+
+
+def load_legend(path: Path) -> dict[int, str]:
+    """Return the EUNIS legend: code to label, from the detailed legend CSV."""
+    with path.open(newline="", encoding="utf-8") as f:
+        return {int(row["Code"]): row["Label"] for row in csv.DictReader(f)}
+
+
+def to_raster_crs(geometries: Sequence[BaseGeometry]) -> list[BaseGeometry]:
+    """Project WGS84 shapely geometries to the raster's CRS."""
+    import shapely  # noqa: PLC0415
+    from pyproj import Transformer  # noqa: PLC0415
+
+    to_raster = Transformer.from_crs(WGS84, RASTER_CRS, always_xy=True).transform
+
+    def project(coords: np.ndarray) -> np.ndarray:
+        xs, ys = to_raster(coords[:, 0], coords[:, 1])
+        return np.column_stack([xs, ys])
+
+    return [shapely.transform(geometry, project) for geometry in geometries]
+
+
+def polygon_shares(
+    geometry: BaseGeometry,
+    src: DatasetReader,
+    nodata: int = NODATA,
+    max_pixels: int | None = None,
+) -> Label:
+    """Return each class's share over the pixels whose centres lie in the polygon.
+
+    With ``max_pixels``, a larger window is read at a coarser scale (the raster's
+    overviews), so very large polygons stay cheap to read.
+    """
+    from affine import Affine  # noqa: PLC0415
+    from rasterio.features import geometry_mask, geometry_window  # noqa: PLC0415
+
+    window = geometry_window(src, [geometry])
+    height, width = read_shape(int(window.height), int(window.width), max_pixels)
+    pixels = src.read(1, window=window, out_shape=(height, width))
+    transform = src.window_transform(window) * Affine.scale(
+        window.width / width, window.height / height
+    )
+    mask = geometry_mask(
+        [geometry], out_shape=pixels.shape, transform=transform, invert=True
+    )
+    return _shares(pixels[mask], nodata)
+
+
+def read_shape(height: int, width: int, max_pixels: int | None) -> tuple[int, int]:
+    """Return the shape to read a window at: as is, or scaled down to ``max_pixels``."""
+    if not max_pixels or height * width <= max_pixels:
+        return max(1, height), max(1, width)
+    scale = (height * width / max_pixels) ** 0.5
+    return max(1, round(height / scale)), max(1, round(width / scale))
+
+
+def _shares(inside: np.ndarray, nodata: int) -> Label:
+    if inside.size == 0:
+        return Label(reason="no_pixel_centre")
+    valid = inside[inside != nodata]
+    if valid.size == 0:
+        return Label(reason="all_nodata")
+    values, counts = np.unique(valid, return_counts=True)
+    shares = counts / counts.sum()
+    top = int(shares.argmax())
+    return Label(
+        codes=tuple(int(value) for value in values),
+        shares=tuple(float(share) for share in shares),
+        max_code=int(values[top]),
+        method="polygon",
+    )
+
+
+def _inside(x: float, y: float, bounds: BoundingBox) -> bool:
+    return bool(
+        np.isfinite(x)
+        and np.isfinite(y)
+        and bounds.left <= x < bounds.right
+        and bounds.bottom < y <= bounds.top
+    )
+
+
+def _boxes_overlap(box: tuple[float, float, float, float], bounds: BoundingBox) -> bool:
+    x0, y0, x1, y1 = box
+    return (
+        x0 < bounds.right
+        and x1 > bounds.left
+        and y0 < bounds.top
+        and y1 > bounds.bottom
+    )
+
+
+def centroid_label(point: Point, src: DatasetReader, nodata: int = NODATA) -> Label:
+    """Return the label of the pixel under a point, or why there is none."""
+    if not _inside(point.x, point.y, src.bounds):
+        return Label(reason="centroid_outside_raster")
+    row, col = src.index(point.x, point.y)
+    code = int(src.read(1, window=((row, row + 1), (col, col + 1)))[0, 0])
+    if code == nodata:
+        return Label(reason="nodata")
+    return Label(codes=(code,), shares=(1.0,), max_code=code, method="centroid")
+
+
+def label_polygon(
+    geometry: BaseGeometry,
+    src: DatasetReader,
+    nodata: int = NODATA,
+    max_pixels: int | None = None,
+) -> Label:
+    """Return the label of one polygon, in the raster's CRS.
+
+    The shares over the pixels whose centres lie inside the polygon; when none does,
+    the pixel under its centroid. Polygons outside the raster have no label.
+    """
+    if not _boxes_overlap(geometry.bounds, src.bounds):
+        return Label(reason="bounding_box_no_overlap")
+    label = polygon_shares(geometry, src, nodata, max_pixels)
+    if label.method is not None or label.reason == "all_nodata":
+        return label
+    return centroid_label(geometry.centroid, src, nodata)
+
+
+def label_polygons(
+    geometries: Sequence[BaseGeometry], raster_path: Path
+) -> list[Label]:
+    """Return the EUNIS label of each polygon, in the raster's CRS."""
+    import rasterio  # noqa: PLC0415
+
+    with rasterio.open(raster_path) as src:
+        return [label_polygon(geometry, src) for geometry in geometries]
+
+
+def point_codes(
+    lons: Sequence[float], lats: Sequence[float], raster_path: Path
+) -> list[int | None]:
+    """Return the raster code under each WGS84 point, None outside or on nodata."""
+    import rasterio  # noqa: PLC0415
+    from rasterio.warp import transform  # noqa: PLC0415
+
+    with rasterio.open(raster_path) as src:
+        xs, ys = transform(WGS84, src.crs, list(lons), list(lats))
+        return _band_codes(src, xs, ys)
+
+
+def _band_codes(
+    src: DatasetReader, xs: Sequence[float], ys: Sequence[float]
+) -> list[int | None]:
+    """Return the band value under each projected point, None where there is none."""
+    from rasterio.transform import rowcol  # noqa: PLC0415
+
+    xs_arr, ys_arr = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
+    inside = np.array(
+        [_inside(x, y, src.bounds) for x, y in zip(xs_arr, ys_arr, strict=True)],
+        dtype=bool,
+    )
+    values = np.full(len(xs_arr), NODATA, dtype=np.int64)
+    if inside.any():
+        rows, cols = rowcol(src.transform, xs_arr[inside], ys_arr[inside])
+        values[inside] = src.read(1)[np.asarray(rows), np.asarray(cols)]
+    return [None if value == NODATA else int(value) for value in values]

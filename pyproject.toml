@@ -3,12 +3,20 @@ name = "georeset-corpus-assessment"
 version = "0.1.0"
 description = "Corpus assessment tooling for the GeoReSeT project"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<3.15"
 dependencies = [
     "h3>=4.5.0",
     "huggingface-hub>=2.4.0",
+    "matplotlib>=3.10",
+    "numpy>=2.3",
     "polars[rtcompat]>=2.1.0",
 ]
+
+[project.optional-dependencies]
+# GPU workers only; installed on Grid'5000 with `uv sync --extra gpu`.
+gpu = ["vllm==0.34.0 ; sys_platform == 'linux'"]
+# EUNIS ground truth from the raster (labelling.py); installed with `--extra labelling`.
+labelling = ["pyproj>=3.6", "rasterio>=1.4", "shapely>=2.0"]
 
 [project.scripts]
 georeset = "georeset_corpus_assessment.cli:main"
@@ -20,6 +28,9 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "coverage>=7.17.3",
+    "pyproj>=3.6",
+    "rasterio>=1.4",
+    "shapely>=2.0",
     "mkdocs-material>=9.8.1",
     "mutmut>=3.8.1",
     "pylint>=4.1.4",
@@ -54,12 +65,14 @@ max-complexity = 5
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "PLR2004", "S101"]
 "scripts/**" = ["T201"]
+"src/georeset_corpus_assessment/card.py" = ["E501"]
+"src/georeset_corpus_assessment/comparison.py" = ["E501"]
 
 # --- Type checking ----------------------------------------------------------
 
 [tool.ty.environment]
 python-version = "3.12"
-extra-paths = ["scripts"]
+extra-paths = ["scripts", "tests"]
 
 # --- Dead code (YAGNI) ------------------------------------------------------
 

@@ -1,0 +1,111 @@
+"""Score result rows per EUNIS level, on growing prefixes of the sentence order.
+
+Because the order is round-robin across H3 cells, the first 1,000 or 10,000
+positions are balanced samples in their own right, so one 100,000-sentence run
+also gives the 1,000- and 10,000-sentence scores. The baseline predicts the
+most frequent finest-level gold class for every sentence.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import polars as pl
+
+from georeset_corpus_assessment.metrics import score_levels
+
+if TYPE_CHECKING:
+    from georeset_corpus_assessment.legend import Legend
+
+PREFIXES = (1_000, 10_000, 100_000)
+
+
+@dataclass(frozen=True)
+class Summary:
+    """Counts that describe a whole run, for the dataset card."""
+
+    sentences: int
+    truncated: int
+    gold_per_sentence: float
+    predicted_per_sentence: float
+    baseline_class: str
+    baseline_share: float
+
+
+def _label_sets(column: pl.Series) -> list[frozenset[str]]:
+    return [frozenset(values) for values in column.to_list()]
+
+
+def _mean_length(column: pl.Series) -> float:
+    return sum(column.list.len().to_list()) / column.len()
+
+
+def most_frequent_gold(results: pl.DataFrame) -> tuple[str, float]:
+    """Return the most frequent gold class and the share of sentences that have it."""
+    counts: Counter[str] = Counter()
+    for labels in _label_sets(results["gold_identifiers"]):
+        counts.update(labels)
+    label, count = min(counts.items(), key=lambda item: (-item[1], item[0]))
+    return label, count / results.height
+
+
+def score_prefixes(
+    results: pl.DataFrame,
+    legend: Legend,
+    prefixes: tuple[int, ...] = PREFIXES,
+) -> pl.DataFrame:
+    """Return one row per fully covered prefix and level, model and baseline."""
+    baseline, _ = most_frequent_gold(results)
+    rows = []
+    for prefix in prefixes:
+        subset = results.filter(pl.col("position") < prefix)
+        if subset.height == prefix:
+            rows.extend(_score_subset(subset, legend, prefix, baseline))
+    return pl.DataFrame(rows)
+
+
+def _score_subset(
+    subset: pl.DataFrame, legend: Legend, prefix: int, baseline: str
+) -> list[dict[str, object]]:
+    truncated = int((subset["parse_error"] == "truncated").sum())
+    return [
+        {"prefix": prefix, **row, "truncated": truncated}
+        for row in score_rows(subset, legend, baseline)
+    ]
+
+
+def score_rows(
+    rows: pl.DataFrame, legend: Legend, baseline: str
+) -> list[dict[str, object]]:
+    """Score ``predicted`` and the one-class baseline against the gold, per level."""
+    gold = _label_sets(rows["gold_identifiers"])
+    model = score_levels(legend, gold, _label_sets(rows["predicted"]))
+    guess = score_levels(legend, gold, [frozenset({baseline})] * rows.height)
+    return [
+        {
+            "sentences": rows.height,
+            "level": level,
+            "micro_f1": scores.micro_f1,
+            "macro_f1": scores.macro_f1,
+            "baseline_micro_f1": guess[level].micro_f1,
+            "baseline_macro_f1": guess[level].macro_f1,
+            "baseline": baseline,
+            "labels": scores.labels,
+        }
+        for level, scores in model.items()
+    ]
+
+
+def summarize(results: pl.DataFrame) -> Summary:
+    """Return the run-level counts shown on the dataset card."""
+    baseline, share = most_frequent_gold(results)
+    return Summary(
+        sentences=results.height,
+        truncated=int((results["parse_error"] == "truncated").sum()),
+        gold_per_sentence=_mean_length(results["gold_identifiers"]),
+        predicted_per_sentence=_mean_length(results["predicted"]),
+        baseline_class=baseline,
+        baseline_share=share,
+    )
