@@ -67,17 +67,23 @@ under the photo; worldwide samples drawn with the corpus sampler; one eval for t
 LFM land-use yes sentences and one for the Gemma ones; the photos too; pixels read
 over HTTP through a VRT on ESA's public bucket, no tile download.
 
-State: `worldcover.py` (legend, VRT, gold rule) and the task-aware prompt are written
-and tested; still to build:
+State (2026-12-02, 15:30): code done and tested (`worldcover.py`, `prepare-worldcover`,
+WorldCover card, task-aware prompt and workers). The packed environment now includes
+the `labelling` extra (rasterio, shapely, pyproj). Jobs on Nancy:
+`gr-wc-prep-gemma` (7114266) then `gr-wc-prep-lfm` (7114314, chained with `-a`), roots
+`~/gr-wc-gemma` and `~/gr-wc-lfm`, logs in each root's `logs/`. Each reads the round's
+decisions, the sentences and `polygons/shapes` from the Hub, orders the worldwide yes
+pool, labels the first 140,000 polygons through `worldcover.vrt` (ESA's public tiles over
+HTTP, 16 processes), keeps the first 100,000 with gold.
 
-1. `prepare-worldcover --round <round>`: the yes sentences of the round, worldwide
-   (no EUNIS filter), one polygon each, H3 cells, round-robin order; label an
-   oversampled head with WorldCover (polygon geometries from the corpus
-   `polygons/shapes`), drop those without gold, keep the first 100,000; write the
-   root with `task: worldcover`, the WorldCover legend and folder `worldcover-<labeller>`.
-2. A WorldCover card (one level, no EUNIS tree) and its folders on the root card.
-3. Photos with WorldCover: the pixel under each photo (`src.sample`, not a full read).
-4. Runs on abaca, then publish.
+Next for each root once prepared:
+
+1. `GR_ROOT=gr-wc-<x> bash gr-eval/code/scripts/g5k/prepare.sh llm` (downloads the Qwen
+   model to Nancy again and copies the new environment and the order to every site).
+2. Start its controller (`GR_ROOT=gr-wc-<x> ... controller.sh`); it finalizes and
+   publishes `worldcover-<x>/` when done.
+3. Add the WorldCover folders to the root card (`comparison.py`) and republish.
+4. Photos with WorldCover (pixel under each photo, `src.sample`) after the photo tables.
 
 ## Open questions
 

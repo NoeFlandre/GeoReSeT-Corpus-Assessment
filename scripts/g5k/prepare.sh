@@ -26,7 +26,7 @@ export PATH="$B/bin:$PATH" UV_CACHE_DIR="$B/cache" UV_LINK_MODE=copy \
   HF_TOKEN="$(cat ~/.hf_token)" HF_XET_HIGH_PERFORMANCE=1
 VENV="$B/venv"
 cd "$ROOT/code"
-uv sync --frozen --no-dev --no-install-project --extra gpu --python 3.13 -q
+uv sync --frozen --no-dev --no-install-project --extra gpu --extra labelling --python 3.13 -q
 
 setting() {
   PYTHONPATH="$ROOT/code/src" "$VENV/bin/python" -c \
@@ -34,7 +34,7 @@ setting() {
 }
 
 # 1. Environment, packed in the shared folder.
-ENV_PRINT="$(sha256sum uv.lock | cut -c1-16)"
+ENV_PRINT="$( (cat uv.lock; echo gpu,labelling) | sha256sum | cut -c1-16)"
 mkdir -p "$HOME/gr-eval/env"
 if [ "$(cat "$HOME/gr-eval/env/READY" 2>/dev/null)" != "$ENV_PRINT" ] \
   || [ ! -s "$HOME/gr-eval/env/venv.tar.zst" ]; then

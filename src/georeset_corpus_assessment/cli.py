@@ -57,7 +57,7 @@ from georeset_corpus_assessment.photos import (
 )
 from georeset_corpus_assessment.pipeline import RunConfig
 from georeset_corpus_assessment.places import run_places
-from georeset_corpus_assessment.pool import landuse_ids
+from georeset_corpus_assessment.pool import add_cells, landuse_ids, select_sentences
 from georeset_corpus_assessment.prepare import (
     DECISION_COLUMNS,
     LABEL_COLUMNS,
@@ -79,6 +79,16 @@ from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
 from georeset_corpus_assessment.search import GpuNearest
 from georeset_corpus_assessment.worker import Limits, WorkerJob, claim_count, work
+from georeset_corpus_assessment.worldcover import (
+    ROUND_SHORT,
+    label_wkb,
+    tile_corner,
+    tile_keys,
+    tile_url,
+    vrt,
+)
+from georeset_corpus_assessment.worldcover import legend_table as worldcover_legend
+from georeset_corpus_assessment.worldcover import with_gold as with_worldcover_gold
 from georeset_corpus_assessment.worldmap import load_land
 
 if TYPE_CHECKING:
@@ -127,6 +137,16 @@ def _add_photo_commands(  # pragma: no cover
 def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     parser = argparse.ArgumentParser(prog="georeset")
     commands = parser.add_subparsers(required=True)
+
+    worldcover_cmd = commands.add_parser("prepare-worldcover", help="WorldCover pool")
+    worldcover_cmd.add_argument("--root", type=Path, required=True)
+    worldcover_cmd.add_argument("--parts", type=int, default=16)
+    worldcover_cmd.add_argument("--workers", type=int, default=16)
+    worldcover_cmd.add_argument("--oversample", type=int, default=140_000)
+    worldcover_cmd.add_argument(
+        "--round", choices=tuple(settings.LABELLING_ROUNDS), required=True
+    )
+    worldcover_cmd.set_defaults(handler=_prepare_worldcover)
 
     prepare_cmd = commands.add_parser("prepare", help="Build the order and legend")
     prepare_cmd.add_argument("--root", type=Path, required=True)
@@ -218,6 +238,51 @@ def _read_source(
     for path in paths:
         Path(path).resolve().unlink()
     return table
+
+
+def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
+    decisions = _read_source([settings.LABELLING_ROUNDS[args.round]], DECISION_COLUMNS)
+    landuse = landuse_ids(decisions, "yes")
+    files = _source_files("data/")
+    pool = pl.concat(
+        [
+            add_cells(
+                select_sentences(
+                    _read_source(
+                        select_part(files, part, args.parts), SENTENCE_COLUMNS
+                    ),
+                    landuse,
+                )
+            )
+            for part in range(args.parts)
+        ],
+        how="vertical",
+    )
+    head = round_robin(pool, settings.SEED).head(args.oversample)
+    shapes = _read_source(_source_files("polygons/shapes/"), ["polygon_id", "geometry"])
+    head = head.join(shapes, on="polygon_id", how="inner").sort("position")
+    args.root.mkdir(parents=True, exist_ok=True)
+    raster = args.root / "worldcover.vrt"
+    raster.write_text(
+        vrt([(*tile_corner(key), tile_url(key)) for key in tile_keys()]),
+        encoding="utf-8",
+    )
+    labels = label_wkb(head["geometry"].to_list(), raster, args.workers)
+    order = with_worldcover_gold(head.drop("geometry"), labels, settings.LIMIT)
+    order.write_parquet(args.root / "order.parquet")
+    pool.select("id", "text", "cell", "polygon_id").write_parquet(
+        args.root / "pool.parquet"
+    )
+    worldcover_legend().write_parquet(args.root / "legend.parquet")
+    record = {
+        "landuse": "yes",
+        "round": args.round,
+        "task": "worldcover",
+        "folder": f"worldcover-{ROUND_SHORT[args.round]}",
+    }
+    (args.root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
+    sizes = f"pool {pool.height:,}, labelled {head.height:,}, order {order.height:,}"
+    print(sizes)  # noqa: T201
 
 
 def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
@@ -435,6 +500,7 @@ def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
         unit=_record(args.root).get("unit", "sentence"),
         captioner=_record(args.root).get("captioner", ""),
         source_revision=_record(args.root).get("source_revision", ""),
+        task=_record(args.root).get("task", "eunis"),
     )
     metrics = finalize(args.root / "results", args.root / "final", inputs)
     print(metrics)  # noqa: T201

@@ -343,6 +343,41 @@ def front_matter(configs: str) -> str:
 
 
 PHOTO_DATASET = "NoeFlandre/GeoReSeT-geotagged-photos"
+WORLDCOVER_RECORD = "https://esa-worldcover.org/en/data-access"
+
+
+def render_worldcover_card(
+    metrics: pl.DataFrame, summary: Summary, pool: int, labelling_round: str
+) -> str:
+    """Return the full README of one WorldCover run: one level, eleven classes."""
+    labeller = settings.LABELLER_NAMES.get(labelling_round, labelling_round)
+    top = metrics.filter(pl.col("level") == 1)
+    body = f"""
+# GeoReSeT Corpus Assessment: WorldCover, sentences labelled by {labeller}
+
+How well does a language model name the land cover a sentence describes, worldwide? Each sentence is checked against [ESA WorldCover 2021]({WORLDCOVER_RECORD}), a 10 m land-cover map of the whole world with eleven classes. This eval is separate from the EUNIS one: it has its own prompt and its own sample.
+
+![Map of the sentences: one hexagon per sampling area, coloured by number of sentences](assets/worldmap.png)
+
+## Scoring
+
+- **Truth:** every WorldCover class that covers at least 10% of the place's polygon.
+- **Classes:** the eleven classes of the map, one level, no hierarchy.
+- **F1** goes from 0 to 1, higher is better. **Micro F1** pools all answers. **Macro F1** scores each class on its own and averages them.
+- **Baseline:** always answer the most common true class of the sample.
+
+## Sentences
+
+- **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(settings.SOURCE_DATASET_REVISION)}`.
+- **Kept:** sentences written in English, marked as describing land use by {labeller}, linked to exactly one polygon, anywhere in the world: {pool:,} sentences.
+- **Sample:** the corpus sampler (round-robin over H3 cells, seed {settings.SEED}), keeping the first {summary.sentences:,} sentences whose polygon has a WorldCover class.
+- **Model:** `{settings.MODEL_ID}`, revision `{_short(settings.MODEL_REVISION)}`, {settings.DTYPE}, prompt `worldcover-zero-shot-v1`.
+
+## Results
+
+{results_section(top, summary)}
+"""
+    return front_matter(BASE_CONFIGS) + body
 
 
 def render_photo_card(

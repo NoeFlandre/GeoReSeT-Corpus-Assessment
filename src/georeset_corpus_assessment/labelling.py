@@ -47,11 +47,16 @@ def load_legend(path: Path) -> dict[int, str]:
 
 def to_raster_crs(geometries: Sequence[BaseGeometry]) -> list[BaseGeometry]:
     """Project WGS84 shapely geometries to the raster's CRS."""
+    import shapely  # noqa: PLC0415
     from pyproj import Transformer  # noqa: PLC0415
-    from shapely.ops import transform  # noqa: PLC0415
 
     to_raster = Transformer.from_crs(WGS84, RASTER_CRS, always_xy=True).transform
-    return [transform(to_raster, geometry) for geometry in geometries]
+
+    def project(coords: np.ndarray) -> np.ndarray:
+        xs, ys = to_raster(coords[:, 0], coords[:, 1])
+        return np.column_stack([xs, ys])
+
+    return [shapely.transform(geometry, project) for geometry in geometries]
 
 
 def polygon_shares(

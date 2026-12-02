@@ -15,7 +15,7 @@ from georeset_corpus_assessment.labelling import Label, label_polygon
 from georeset_corpus_assessment.pool import GOLD_MIN_SHARE
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from shapely.geometry.base import BaseGeometry
@@ -116,3 +116,77 @@ def label_polygons(
 
     with rasterio.open(raster_path) as src:
         return [label_polygon(g, src, NODATA, MAX_PIXELS) for g in geometries]
+
+
+# How each labelling round names its WorldCover folder.
+ROUND_SHORT = {"lfm25-dspark-p2fb4856": "lfm", "gemma4-e4b-p2fb4856": "gemma"}
+
+
+def with_gold(order: pl.DataFrame, labels: Sequence[Label], limit: int) -> pl.DataFrame:
+    """Keep the ordered sentences that have WorldCover gold, the first ``limit``.
+
+    Positions are renumbered from 0 so the work items stay contiguous blocks.
+    """
+    gold = [gold_codes(label) for label in labels]
+    return (
+        order.with_columns(pl.Series("gold_codes", gold, dtype=pl.List(pl.Int64)))
+        .filter(pl.col("gold_codes").list.len() > 0)
+        .head(limit)
+        .drop("position")
+        .with_row_index("position")
+        .with_columns(pl.col("position").cast(pl.Int64))
+    )
+
+
+def label_wkb(
+    wkbs: Sequence[bytes], raster_path: Path | str, workers: int = 1
+) -> list[Label]:
+    """Label polygons given as WKB, in order, split over ``workers`` processes."""
+    from concurrent.futures import ProcessPoolExecutor  # noqa: PLC0415
+
+    chunks = _chunks(wkbs, str(raster_path), workers)
+    if workers == 1:
+        return _flatten(map(_label_chunk, chunks))
+    with ProcessPoolExecutor(workers) as pool:
+        return _flatten(pool.map(_label_chunk, chunks))
+
+
+def _flatten(parts: Iterable[list[Label]]) -> list[Label]:
+    return [label for part in parts for label in part]
+
+
+def _chunks(
+    wkbs: Sequence[bytes], path: str, workers: int
+) -> list[tuple[list[bytes], str]]:
+    """Split the polygons into one contiguous chunk per worker, keeping their order."""
+    size = max(1, -(-len(wkbs) // workers))
+    return [(list(wkbs[i : i + size]), path) for i in range(0, len(wkbs), size)]
+
+
+def _label_chunk(chunk: tuple[list[bytes], str]) -> list[Label]:
+    import shapely  # noqa: PLC0415
+
+    wkbs, path = chunk
+    return label_polygons(list(shapely.from_wkb(wkbs)), path)
+
+
+def tile_keys() -> list[str]:  # pragma: no cover
+    """Return the keys of every map tile in ESA's public bucket (paged listing)."""
+    import re  # noqa: PLC0415
+    import urllib.parse  # noqa: PLC0415
+    import urllib.request  # noqa: PLC0415
+
+    keys: list[str] = []
+    token = None
+    while True:
+        query = {"list-type": "2", "prefix": "v200/2021/map/"}
+        if token:
+            query["continuation-token"] = token
+        url = f"{BUCKET}/?{urllib.parse.urlencode(query)}"
+        with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310
+            body = response.read().decode()
+        keys += re.findall(r"<Key>([^<]+_Map\.tif)</Key>", body)
+        found = re.search(r"<NextContinuationToken>([^<]+)<", body)
+        if not found:
+            return keys
+        token = found.group(1)

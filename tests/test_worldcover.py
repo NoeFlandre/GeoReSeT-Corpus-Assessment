@@ -94,3 +94,35 @@ def test_read_shape_scales_large_windows_down() -> None:
     assert read_shape(1000, 1000, 10_000) == (100, 100)
     assert read_shape(10, 20, 10_000) == (10, 20)
     assert read_shape(0, 5, None) == (1, 5)
+
+
+def test_with_gold_keeps_labelled_rows_and_renumbers_positions() -> None:
+    import polars as pl  # noqa: PLC0415
+
+    from georeset_corpus_assessment.worldcover import with_gold  # noqa: PLC0415
+
+    order = pl.DataFrame({"id": ["a", "b", "c"], "position": [0, 1, 2]})
+    labels = [
+        Label(codes=(10,), shares=(1.0,), max_code=10, method="polygon"),
+        Label(reason="all_nodata"),
+        Label(codes=(30,), shares=(1.0,), max_code=30, method="polygon"),
+    ]
+    kept = with_gold(order, labels, limit=5)
+    assert kept["id"].to_list() == ["a", "c"]
+    assert kept["position"].to_list() == [0, 1]
+    assert kept["gold_codes"].to_list() == [[10], [30]]
+
+
+def test_label_wkb_gives_the_same_labels_in_one_or_two_processes(
+    tmp_path: Path,
+) -> None:
+    from georeset_corpus_assessment.worldcover import label_wkb  # noqa: PLC0415
+
+    tile = write_tile(tmp_path / "a.tif", 45, 3)
+    path = tmp_path / "map.vrt"
+    path.write_text(vrt([(45, 3, str(tile))], tile_pixels=PIXELS))
+    wkbs = [box(3.2, 45.5, 4.3, 47.5).wkb, box(4.6, 45.5, 5.8, 47.5).wkb]
+    one = label_wkb(wkbs, path, workers=1)
+    two = label_wkb(wkbs, path, workers=2)
+    assert [label.codes for label in one] == [(10,), (30,)]
+    assert [label.codes for label in two] == [(10,), (30,)]

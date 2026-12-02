@@ -14,7 +14,11 @@ import polars as pl
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
 from georeset_corpus_assessment import settings
-from georeset_corpus_assessment.card import render, render_photo_card
+from georeset_corpus_assessment.card import (
+    render,
+    render_photo_card,
+    render_worldcover_card,
+)
 from georeset_corpus_assessment.scoring import (
     PREFIXES,
     Summary,
@@ -37,6 +41,7 @@ MAP = "assets/worldmap.png"
 KNN_MAP = "assets/knn_split.png"
 EXTRAS = ("metrics.parquet", "README.md", "summary.json", MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
+WORLDCOVER_FOLDER = "worldcover-"
 VARIANT_FOLDER = "landuse-"
 PHOTO_FOLDER = "photos-"
 ROUND_FOLDERS = {"gemma4-e4b-p2fb4856": "gemma"}
@@ -64,9 +69,14 @@ class CardInputs:
     unit: str = "sentence"
     captioner: str = ""
     source_revision: str = ""
+    task: str = "eunis"
 
 
 def _card(metrics: pl.DataFrame, summary: Summary, inputs: CardInputs) -> str:
+    if inputs.task == "worldcover":
+        return render_worldcover_card(
+            metrics, summary, inputs.pool, inputs.labelling_round
+        )
     if inputs.unit == "photo":
         return render_photo_card(
             metrics, summary, inputs.pool, inputs.captioner, inputs.source_revision
@@ -112,6 +122,7 @@ def finalize(
         "unit": inputs.unit,
         "captioner": inputs.captioner,
         "source_revision": inputs.source_revision,
+        "task": inputs.task,
         "model": settings.MODEL_ID,
         "model_revision": settings.MODEL_REVISION,
         "pool": inputs.pool,
@@ -167,7 +178,7 @@ def _is_legacy(path: str) -> bool:
         return True
     if path in KEPT_AT_ROOT:
         return False
-    return not path.startswith((VARIANT_FOLDER, PHOTO_FOLDER))
+    return not path.startswith((VARIANT_FOLDER, PHOTO_FOLDER, WORLDCOVER_FOLDER))
 
 
 def comparison_operations(readme: str) -> list[CommitOperationAdd]:
