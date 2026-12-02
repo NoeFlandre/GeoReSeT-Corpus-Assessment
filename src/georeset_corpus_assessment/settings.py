@@ -14,7 +14,7 @@ LABELLER_NAMES = {
     "lfm25-dspark-p2fb4856": "LFM2.5-2.6B",
     "gemma4-e4b-p2fb4856": "Gemma 4 E4B-it",
 }
-# The round behind the published `landuse-yes/` and `landuse-no/` pools.
+# The round behind the published `landuse-yes-lfm/` and `landuse-no-lfm/` pools.
 DEFAULT_ROUND = "lfm25-dspark-p2fb4856"
 # The pool is either the sentences labelled land use (`yes`) or the others (`no`).
 LANDUSE_CHOICES = ("yes", "no")

@@ -11,22 +11,6 @@ tags:
 - land-cover
 - openstreetmap
 - llm-evaluation
-configs:
-- config_name: predictions
-  data_files: data/*.parquet
-  default: true
-- config_name: metrics
-  data_files: metrics.parquet
-- config_name: knn_predictions
-  data_files: knn/predictions.parquet
-- config_name: knn_neighbours
-  data_files: knn/neighbours.parquet
-- config_name: knn_metrics
-  data_files: knn/metrics.parquet
-- config_name: knn_places_predictions
-  data_files: knn_places/predictions.parquet
-- config_name: knn_places_metrics
-  data_files: knn_places/metrics.parquet
 ---
 
 # GeoReSeT Corpus Assessment: land use = yes
@@ -149,7 +133,7 @@ Files: `knn_places/predictions.parquet` (classes per test place and k, with its 
 
 ## Files
 
-- `data/item-NNNNN.parquet`: experiment 1, 250 sentences per file, in sampling order.
+- `predictions.parquet`: experiment 1, one row per sentence, in sampling order.
 - `metrics.parquet`: experiment 1's scores, per sample size and level.
 - `assets/worldmap.png`: the map above.
 

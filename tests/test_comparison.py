@@ -56,10 +56,13 @@ def test_folders_table_lists_each_pool_with_its_size(legend: Legend) -> None:
         make_variant(legend, "yes", 10), make_variant(legend, "no", 20)
     )
     yes_row = (
-        "| [`landuse-yes/`](landuse-yes/README.md) | describes land use "
+        "| [`landuse-yes-lfm/`](landuse-yes-lfm/README.md) | describes land use "
         "| 10 | LFM2.5-2.6B |"
     )
-    no_row = "| [`landuse-no/`](landuse-no/README.md) | does not | 20 | LFM2.5-2.6B |"
+    no_row = (
+        "| [`landuse-no-lfm/`](landuse-no-lfm/README.md) | does not "
+        "| 20 | LFM2.5-2.6B |"
+    )
     assert yes_row in text
     assert no_row in text
 
@@ -76,8 +79,8 @@ def test_gemma_pool_has_its_own_row_folder_and_configs(legend: Legend) -> None:
     assert "Gemma 4 E4B-it, describes land use |" in text
     assert "[`landuse-yes-gemma/`]" in text
     assert (
-        "- config_name: yes-gemma-predictions\n"
-        "  data_files: landuse-yes-gemma/data/*.parquet\n"
+        "- config_name: landuse-yes-gemma-predictions\n"
+        "  data_files: landuse-yes-gemma/predictions.parquet\n"
     ) in text
 
 
@@ -86,8 +89,8 @@ def test_default_yes_predictions_are_the_default_config(legend: Legend) -> None:
         make_variant(legend, "yes", 10), make_variant(legend, "no", 20)
     )
     assert (
-        "- config_name: yes-predictions\n"
-        "  data_files: landuse-yes/data/*.parquet\n"
+        "- config_name: landuse-yes-lfm-predictions\n"
+        "  data_files: landuse-yes-lfm/predictions.parquet\n"
         "  default: true\n"
     ) in text
 
@@ -95,6 +98,6 @@ def test_default_yes_predictions_are_the_default_config(legend: Legend) -> None:
 def test_pool_without_knn_lists_only_the_model_configs(legend: Legend) -> None:
     no = replace(make_variant(legend, "no", 20), knn=None, places=None)
     text = render_comparison(make_variant(legend, "yes", 10), no)
-    assert "- config_name: no-predictions\n" in text
-    assert "no-knn-metrics" not in text
-    assert "no-places-metrics" not in text
+    assert "- config_name: landuse-no-lfm-predictions\n" in text
+    assert "landuse-no-lfm-knn-metrics" not in text
+    assert "landuse-no-lfm-places-metrics" not in text

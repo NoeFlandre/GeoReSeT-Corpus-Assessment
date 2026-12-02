@@ -11,12 +11,6 @@ tags:
 - land-cover
 - openstreetmap
 - llm-evaluation
-configs:
-- config_name: predictions
-  data_files: data/*.parquet
-  default: true
-- config_name: metrics
-  data_files: metrics.parquet
 ---
 
 # GeoReSeT Corpus Assessment: land use = yes
@@ -95,7 +89,7 @@ The last `FINAL:` line is read. Names not in the list are dropped (kept in `inva
 
 ## Files
 
-- `data/item-NNNNN.parquet`: experiment 1, 250 sentences per file, in sampling order.
+- `predictions.parquet`: experiment 1, one row per sentence, in sampling order.
 - `metrics.parquet`: experiment 1's scores, per sample size and level.
 - `assets/worldmap.png`: the map above.
 

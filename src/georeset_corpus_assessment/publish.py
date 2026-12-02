@@ -1,7 +1,8 @@
 """Score the collected results, write the card and publish everything in one commit.
 
-The results go to ``data/`` with ``metrics.parquet``, the maps and the README;
-each experiment folder given (``knn/``, ``knn_places/``) is uploaded under its name.
+The answers go to ``predictions.parquet`` with ``metrics.parquet``, the maps and the
+README; each experiment folder given (``knn/``, ``knn_places/``) is uploaded under its
+name.
 """
 
 from __future__ import annotations
@@ -36,17 +37,20 @@ if TYPE_CHECKING:
     from georeset_corpus_assessment.legend import Legend
     from georeset_corpus_assessment.worldmap import Ring
 
-DATA_FOLDER = "data"
+PREDICTIONS = "predictions.parquet"
 MAP = "assets/worldmap.png"
 KNN_MAP = "assets/knn_split.png"
-EXTRAS = ("metrics.parquet", "README.md", "summary.json", MAP)
+EXTRAS = (PREDICTIONS, "metrics.parquet", "README.md", "summary.json", MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
 WORLDCOVER_FOLDER = "worldcover-"
 VARIANT_FOLDER = "landuse-"
 PHOTO_FOLDER = "photos-"
-ROUND_FOLDERS = {"gemma4-e4b-p2fb4856": "gemma"}
+# Every pool folder names the model that labelled its sentences.
+ROUND_FOLDERS = {settings.DEFAULT_ROUND: "lfm", "gemma4-e4b-p2fb4856": "gemma"}
 # Folders of earlier names, removed by the next publish of the comparison.
-RETIRED_FOLDERS = ("landuse-yes-gemma4-e4b-p2fb4856/",)
+RETIRED_FOLDERS = ("landuse-yes-gemma4-e4b-p2fb4856/", "landuse-yes/", "landuse-no/")
+# The answers were once one file per work item, in each folder's ``data/``.
+RETIRED_SUBFOLDER = "/data/"
 
 
 def result_files(results: Path) -> list[Path]:
@@ -104,6 +108,7 @@ def finalize(
     metrics = score_prefixes(rows, inputs.legend, prefixes)
     summary = summarize(rows)
     out.mkdir(parents=True, exist_ok=True)
+    rows.write_parquet(out / PREDICTIONS)
     metrics.write_parquet(out / "metrics.parquet")
     draw(rows, inputs.rings, out / MAP)
     if inputs.knn:
@@ -142,25 +147,19 @@ def folder_prefix(record: dict) -> str:
 
 
 def variant_prefix(landuse: str, labelling_round: str = settings.DEFAULT_ROUND) -> str:
-    """Return the folder of one land-use pool in the results dataset.
-
-    Pools of the default round keep the plain name; other rounds add a short suffix.
-    """
-    if labelling_round == settings.DEFAULT_ROUND:
-        return f"{VARIANT_FOLDER}{landuse}/"
+    """Return the folder of one land-use pool: the pool, then the labelling model."""
     suffix = ROUND_FOLDERS.get(labelling_round, labelling_round)
     return f"{VARIANT_FOLDER}{landuse}-{suffix}/"
 
 
 def operations(
-    results: Path, out: Path, folders: Sequence[Path] = (), prefix: str = ""
+    out: Path, folders: Sequence[Path] = (), prefix: str = ""
 ) -> list[CommitOperationAdd]:
-    """Return the commit: data, metrics, card, the maps made, and each folder.
+    """Return the commit: predictions, metrics, card, the maps made, and each folder.
 
-    Every path is placed under ``prefix``, the folder of one land-use pool.
+    Every path is placed under ``prefix``, the folder of one pool.
     """
-    uploads = _uploads(f"{prefix}{DATA_FOLDER}", result_files(results))
-    uploads += _made(out, prefix)
+    uploads = _made(out, prefix)
     for folder in folders:
         uploads += _uploads(f"{prefix}{folder.name}", sorted(folder.glob("*.parquet")))
     return uploads
@@ -173,8 +172,8 @@ def legacy_deletions(paths: Iterable[str]) -> list[CommitOperationDelete]:
 
 
 def _is_legacy(path: str) -> bool:
-    """Return True for a retired folder's file, or a root file a folder replaces."""
-    if path.startswith(RETIRED_FOLDERS):
+    """Return True for a retired folder's file, a per-item file, or a root file."""
+    if path.startswith(RETIRED_FOLDERS) or RETIRED_SUBFOLDER in path:
         return True
     if path in KEPT_AT_ROOT:
         return False

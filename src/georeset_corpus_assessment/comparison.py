@@ -9,14 +9,14 @@ import polars as pl
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.card import front_matter, markdown_table
-from georeset_corpus_assessment.publish import ROUND_FOLDERS, variant_prefix
+from georeset_corpus_assessment.publish import variant_prefix
 
 if TYPE_CHECKING:
     from georeset_corpus_assessment.card import KnnResults, PlaceResults
     from georeset_corpus_assessment.scoring import Summary
 
 CONFIG_FILES = (
-    ("predictions", "data/*.parquet"),
+    ("predictions", "predictions.parquet"),
     ("metrics", "metrics.parquet"),
     ("knn-predictions", "knn/predictions.parquet"),
     ("knn-neighbours", "knn/neighbours.parquet"),
@@ -79,7 +79,7 @@ Each folder has the model's answer for each sentence, the scores at every level,
 ```python
 from datasets import load_dataset
 
-answers = load_dataset("{settings.RESULTS_DATASET}", "yes-predictions", split="train")
+answers = load_dataset("{settings.RESULTS_DATASET}", "{_config_name(yes)}-predictions", split="train")
 ```
 
 ## Notes
@@ -163,10 +163,8 @@ def _default_flag(variant: Variant, experiment: str) -> str:
 
 
 def _config_name(variant: Variant) -> str:
-    """Return the config prefix: the pool's name, with the round when it isn't the default."""
-    if variant.labelling_round == settings.DEFAULT_ROUND:
-        return variant.landuse
-    return f"{variant.landuse}-{ROUND_FOLDERS.get(variant.labelling_round, variant.labelling_round)}"
+    """Return the config prefix: the pool's folder name."""
+    return variant_prefix(variant.landuse, variant.labelling_round).rstrip("/")
 
 
 def _pool_name(pool: Variant) -> str:
