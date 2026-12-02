@@ -8,6 +8,8 @@ from georeset_corpus_assessment.photos import (
     captions_of,
     eligible_pool,
     for_captioner,
+    keyed_photos,
+    labelled_head,
     paired_photos,
     sampled_order,
     stored_index,
@@ -207,3 +209,20 @@ def test_captions_of_keeps_one_row_per_photo(tmp_path: Path) -> None:
             tmp_path / f"captions__gemma-4-E4B-it__flickr__shard-{shard}.parquet"
         )
     assert captions_of(tmp_path, "gemma")["photo_id"].to_list() == ["1"]
+
+
+def test_keyed_photos_without_gold_has_no_gold_column() -> None:
+    photos = pl.DataFrame(
+        {"platform": ["flickr"], "photo_id": ["1"], "lat": [46.0], "lon": [7.0]}
+    )
+    keyed = keyed_photos(photos)
+    assert keyed.columns == ["id", "cell", "polygon_id", "region", "lat", "lon"]
+    assert keyed["id"].to_list() == ["flickr/1"]
+
+
+def test_labelled_head_keeps_coded_photos_and_renumbers_positions() -> None:
+    head = pl.DataFrame({"id": ["a", "b", "c", "d"], "position": [0, 1, 2, 3]})
+    kept = labelled_head(head, [10, None, 30, 40], limit=2)
+    assert kept["id"].to_list() == ["a", "c"]
+    assert kept["position"].to_list() == [0, 1]
+    assert kept["gold_codes"].to_list() == [[10], [30]]
