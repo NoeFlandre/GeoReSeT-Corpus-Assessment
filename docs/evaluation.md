@@ -40,10 +40,10 @@ on abaca too (`scripts/g5k/check.sh`).
 The same run on the two pools of the default round, and on the yes pool of the
 Gemma round, to see whether the labelling changes the downstream scores. Only
 the pool differs: the source, model, prompt, sample size and seed are identical.
-Each run has its own root on the home site: `~/gr-eval` (LFM yes), `~/gr-eval-no`
-(LFM no) and `~/gr-eval-gemma` (Gemma yes). Each root keeps its own order,
-queue, results and final. The code, the environment and the model live once in
-`~/gr-eval`; the other roots link to them.
+Each run has its own root on the home compute site: one for LFM yes, one for LFM
+no and one for Gemma yes. Each root keeps its own order, queue, results and
+final. The code, the environment and the model live once in the first root; the
+other roots link to them.
 
 The LFM no pool was published without nearest-neighbour results, so the root
 README gives it the model experiment only and leaves experiments 2 and 3 out.
@@ -88,7 +88,7 @@ Qwen (0.331 at level 1) and needs 80 GB GPUs.
 ## Work distribution
 
 The 100,000 positions form 400 items of 250 consecutive sentences. Each site
-has `~/gr-eval` with the code, the order, the legend, a queue and the logs:
+has a root folder with the code, the order, the legend, a queue and the logs:
 
 ```
 queue/item-NNNNN            waiting for a worker of this site
@@ -96,8 +96,8 @@ claimed/<job>/item-NNNNN    taken by one worker (atomic rename)
 outbox/item-NNNNN.parquet   finished, written under a temporary name first
 ```
 
-The controller (`scripts/g5k/controller.sh`, an abaca CPU job on Nancy) runs
-one cycle a minute. It collects every outbox into `~/gr-eval/results` on Nancy,
+The controller (`scripts/g5k/controller.sh`, an abaca CPU job on the home site) runs
+one cycle a minute. It collects every outbox into the root's `results/` folder,
 returns the claims of dead jobs to the queue, pulls queued items back from
 sites with no running worker, keeps about twelve items queued per running worker,
 and submits one-GPU abaca workers: at most two waiting per cluster, at most 60
@@ -105,8 +105,7 @@ jobs, and no more than the remaining items need. A cluster whose workers fail
 twice in a row is blocked for two hours. When every item is collected it scores,
 writes the card and publishes, then cancels its successor job.
 
-Each site's `~/gr-eval` holds the packed environment and the model (about 22 GB,
-under the 25 GB quota; Nancy's copy was removed after the Gemma run), so a worker (`scripts/g5k/worker.sh`) copies both from its own
+Each site's root holds the packed environment and the model (about 22 GB), so a worker (`scripts/g5k/worker.sh`) copies both from its own
 site to node-local storage, with no traffic between sites. It claims enough items for about twice the engine's
 batch, stops claiming 20 minutes before its walltime, and leaves after ten
 idle minutes.
@@ -114,40 +113,33 @@ idle minutes.
 ## Runbook
 
 ```bash
-# Laptop: copy the working tree to every site
+# Laptop: copy the working tree to every compute site
 scripts/g5k/deploy.sh <login>
 
-# Nancy frontend: the default round's environment, pool and order; `llm` adds
-# the model and the copies to every site (each step is skipped when current)
-oarsub -q abaca -p gpu_count=0 -l core=16,walltime=4:00 -n gr-prep \
-  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
-  "bash gr-eval/code/scripts/g5k/prepare.sh llm"
+# Home site: submit each command below as an abaca CPU job (`oarsub -q abaca -p gpu_count=0`),
+# with logs in the root's logs/ folder. The job scripts' headers give cores and walltime.
 
-# Nancy frontend: start the controller once; it keeps one successor queued
-oarsub -q abaca -p gpu_count=0 -l core=2,walltime=6:00 -n gr-ctl \
-  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
-  "bash gr-eval/code/scripts/g5k/controller.sh"
+# The default round: environment, pool and order; `llm` adds the model and copies the
+# environment to every site (each step is skipped when current)
+bash <code>/scripts/g5k/prepare.sh llm
 
-# Nancy frontend: another labelling round gets its own root, the same way
-mkdir -p gr-eval-gemma/logs
-oarsub -q abaca -p gpu_count=0 -l core=16,walltime=4:00 -n gr-prep-gemma \
-  -O gr-eval-gemma/logs/%jobid%.out -E gr-eval-gemma/logs/%jobid%.err \
-  "GR_ROOT=gr-eval-gemma ROUND=gemma4-e4b-p2fb4856 bash gr-eval/code/scripts/g5k/prepare.sh llm"
-oarsub -q abaca -p gpu_count=0 -l core=2,walltime=6:00 -n gr-ctl-gr-eval-gemma \
-  -O gr-eval-gemma/logs/%jobid%.out -E gr-eval-gemma/logs/%jobid%.err \
-  "GR_ROOT=gr-eval-gemma bash gr-eval/code/scripts/g5k/controller.sh"
+# The controller: start it once; it keeps one successor queued
+bash <code>/scripts/g5k/controller.sh
 
-# Nancy frontend: the checks (lint, types, tests, CRAP, strict docs) on abaca
-oarsub -q abaca -p gpu_count=0 -l core=4,walltime=0:40 -n gr-check \
-  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
-  "bash gr-eval/code/scripts/g5k/check.sh"
+# Another labelling round gets its own root, the same way
+GR_ROOT=<root> ROUND=<round> bash <code>/scripts/g5k/prepare.sh llm
+GR_ROOT=<root> bash <code>/scripts/g5k/controller.sh
 
-# Laptop: watch progress (use gr-eval-gemma/status.json for another root)
-ssh -t -J <login>@access.grid5000.fr <login>@nancy.grid5000.fr \
-  'watch -n 60 "PYTHONPATH=gr-eval/code/src python3 -m georeset_corpus_assessment.status gr-eval/status.json"'
+# The checks (lint, types, tests, CRAP, strict docs)
+bash <code>/scripts/g5k/check.sh
+
+# Progress, for any root (<code> is the shared code folder, <root> the root's folder)
+PYTHONPATH=<code>/src python3 -m georeset_corpus_assessment.status <root>/status.json
 ```
 
-The publish step reads the write token from `~/.hf_token` on Nancy (mode 600).
+`<code>` is the shared `code/` folder of the default root, and `<root>` is the folder of the run.
+
+The publish step reads the write token from a file on the home site (mode 600).
 Only the abaca queue is used, so the daytime rules of the default queue do not
 apply. Check `usagepolicycheck -t` from time to time.
 ## Nearest-neighbour test
@@ -163,13 +155,9 @@ sentence takes every class held by at least half of its k nearest neighbours
 same as for the LLM.
 
 ```bash
-# Nancy frontend, one job after the other (each appends --root gr-eval)
-oarsub -q abaca -p gpu_count=0 -l core=16,walltime=3:00 -n gr-knn-vectors \
-  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
-  "bash gr-eval/code/scripts/g5k/run.sh knn-vectors"
-oarsub -q abaca -l gpu=1,walltime=0:30 -n gr-knn \
-  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
-  "bash gr-eval/code/scripts/g5k/run.sh knn"
+# Home site, one job after the other, each appending to the default root
+bash <code>/scripts/g5k/run.sh knn-vectors
+bash <code>/scripts/g5k/run.sh knn
 ```
 
 ## Nearest neighbours per place
@@ -182,11 +170,9 @@ and a test polygon is never a neighbour. Scores are given for all places and by
 sentences per place (1, 2–4, 5–19, 20+), for every k.
 
 ```bash
-oarsub -q abaca -l gpu=1,walltime=0:30 -n gr-knn-places \
-  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
-  "bash gr-eval/code/scripts/g5k/run.sh knn-places"
+bash <code>/scripts/g5k/run.sh knn-places
 ```
 
 `finalize` and `publish` (also through `run.sh`) add a section, the files and,
-for experiment 2, the split map, for each of `gr-eval/knn` and
-`gr-eval/knn_places` that exists.
+for experiment 2, the split map, for each of `<root>/knn` and
+`<root>/knn_places` that exists.
