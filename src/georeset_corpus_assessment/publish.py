@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 DATA_FOLDER = "data"
 MAP = "assets/worldmap.png"
 KNN_MAP = "assets/knn_split.png"
-EXTRAS = ("metrics.parquet", "README.md", MAP)
+EXTRAS = ("metrics.parquet", "README.md", "summary.json", MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
 VARIANT_FOLDER = "landuse-"
 
@@ -89,6 +89,8 @@ def finalize(
     record = {
         "landuse": inputs.landuse,
         "labelling_round": inputs.labelling_round,
+        "model": settings.MODEL_ID,
+        "model_revision": settings.MODEL_REVISION,
         "pool": inputs.pool,
         "summary": asdict(summary),
     }

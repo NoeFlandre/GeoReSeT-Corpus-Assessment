@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
 
 import polars as pl
 
+from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.card import (
     COLUMNS,
     _levels,
@@ -117,12 +119,16 @@ def test_finalize_and_operations_publish_data_metrics_card_and_map(
     assert metrics.height == 3
     assert (final / "README.md").exists()
     assert (final / "assets" / "worldmap.png").stat().st_size > 0
+    record = json.loads((final / "summary.json").read_text(encoding="utf-8"))
+    assert record["model"] == settings.MODEL_ID
+    assert record["model_revision"] == settings.MODEL_REVISION
     assert [path.name for path in result_files(out_dir)] == ["item-00000.parquet"]
     paths = [op.path_in_repo for op in operations(out_dir, final)]
     assert paths == [
         "data/item-00000.parquet",
         "metrics.parquet",
         "README.md",
+        "summary.json",
         "assets/worldmap.png",
     ]
 
