@@ -342,7 +342,7 @@ def front_matter(configs: str) -> str:
     return META.format(configs=configs)
 
 
-PHOTO_DATASET = "NoeFlandre/GeoReSeT-geotagged-photos"
+PHOTO_DATASET = settings.PHOTO_DATASET
 WORLDCOVER_RECORD = "https://esa-worldcover.org/en/data-access"
 
 

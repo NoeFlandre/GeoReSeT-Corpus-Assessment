@@ -47,7 +47,12 @@ def captions_of(folder: Path, captioner: str) -> pl.DataFrame:
     """Return one captioner's caption rows: platform, id, caption, finish reason."""
     model = CAPTIONERS[captioner][1]
     files = pl.scan_parquet(_photos_glob(folder, "captions", model))
-    return files.select("platform", "photo_id", "caption", "finish_reason").collect()
+    # A shard fetched twice under two names must not pair a photo twice.
+    return (
+        files.select("platform", "photo_id", "caption", "finish_reason")
+        .unique(subset=["platform", "photo_id"], keep="first", maintain_order=True)
+        .collect()
+    )
 
 
 def _finished(captions: pl.DataFrame, name: str) -> pl.DataFrame:

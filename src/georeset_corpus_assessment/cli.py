@@ -130,7 +130,7 @@ def _add_photo_commands(  # pragma: no cover
         "--captioner", choices=sorted(CAPTIONERS), required=True
     )
     photo_root_cmd.add_argument("--legend", type=Path, required=True)
-    photo_root_cmd.add_argument("--revision", required=True)
+    photo_root_cmd.add_argument("--revision", default=settings.PHOTO_DATASET_REVISION)
     photo_root_cmd.set_defaults(handler=_photo_root)
 
 

@@ -44,13 +44,19 @@ State: the photo tables are downloading to `~/gr-photos/compact/` on Nancy
 files) is complete; about 7,000 of 38,700 caption shards were done at the last update.
 The EUNIS raster is at `~/gr-photos/raw/eunis/eunis_dominant.tif`.
 
+Revision pin: the photos repo renumbered its shard files on 2026-12-02 (`renumber:`
+commits on the Hub, old names deleted at the end). The fetchers must read every file at
+`revision=67fb36de102a1f0c49e1a011dafeb5fde3a30795`, the last commit before the renumber
+(`settings.PHOTO_DATASET_REVISION`), so the old names stay valid. `captions_of` keeps one
+row per photo in case a shard was fetched under two names.
+
 Next, once the download is complete:
 
 ```bash
 # on a CPU job, with the shared environment (see run.sh)
 georeset prepare-photos --compact ~/gr-photos/compact/captions --index ~/gr-photos/compact/index --raster ~/gr-photos/raw/eunis/eunis_dominant.tif --out ~/gr-photos/prepared
-georeset photo-root --prepared ~/gr-photos/prepared --root ~/gr-photos-gemma --captioner gemma --legend ~/gr-eval/legend.parquet --revision <photos dataset sha>
-georeset photo-root --prepared ~/gr-photos/prepared --root ~/gr-photos-lfm --captioner lfm --legend ~/gr-eval/legend.parquet --revision <photos dataset sha>
+georeset photo-root --prepared ~/gr-photos/prepared --root ~/gr-photos-gemma --captioner gemma --legend ~/gr-eval/legend.parquet
+georeset photo-root --prepared ~/gr-photos/prepared --root ~/gr-photos-lfm --captioner lfm --legend ~/gr-eval/legend.parquet
 ```
 
 Then `prepare.sh llm` (the Qwen model is no longer on Nancy;
@@ -98,7 +104,8 @@ Next for each root once prepared:
    `~/gr-photos/code/fetch-job.sh` / `fetch-reverse.sh` to pick up any missing shard),
    run `prepare-photos` then `photo-root` for gemma and lfm (commands above), then
    `prepare.sh llm` and a controller per root (`GR_ROOT=gr-photos-gemma`, `gr-photos-lfm`).
-   Get the photos dataset sha once with `HfApi().dataset_info(...).sha` for `--revision`.
+   `photo-root` records `settings.PHOTO_DATASET_REVISION` (`67fb36d`) by default; do not
+   replace it with the current `main` sha.
 3. **Photos, WorldCover**: not built. Same photo sample design but worldwide and gold
    = the WorldCover pixel under each photo: add a point lookup that uses `src.sample`
    on `worldcover.vrt` (never `src.read(1)` on the global VRT), a `photo-root`
