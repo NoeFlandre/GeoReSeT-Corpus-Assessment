@@ -278,6 +278,23 @@ def _read_source(
     return table
 
 
+def _kept_vectors(
+    name: str, revision: str, wanted: pl.Series
+) -> pl.DataFrame:  # pragma: no cover
+    """Return the wanted rows of one vector file; only those are read into memory."""
+    path = hf_hub_download(
+        settings.SOURCE_DATASET, filename=name, repo_type="dataset", revision=revision
+    )
+    rows = (
+        pl.scan_parquet(path)
+        .select("text_sha256", "vector")
+        .filter(pl.col("text_sha256").is_in(wanted))
+        .collect()
+    )
+    Path(path).resolve().unlink()
+    return rows
+
+
 def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
     decisions = _read_source([settings.LABELLING_ROUNDS[args.round]], DECISION_COLUMNS)
     landuse = landuse_ids(decisions, "yes")
@@ -506,9 +523,7 @@ def _knn_vectors(args: argparse.Namespace) -> None:  # pragma: no cover
     wanted = keys["text_sha256"].unique().implode()
     revision = settings.EMBEDDINGS_REVISION
     kept = [
-        _read_source([name], ["text_sha256", "vector"], revision).filter(
-            pl.col("text_sha256").is_in(wanted)
-        )
+        _kept_vectors(name, revision, wanted)
         for name in _source_files("embeddings/", revision)
     ]
     vectors = vectors_by_key(keys, pl.concat(kept))
