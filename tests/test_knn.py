@@ -12,6 +12,7 @@ from georeset_corpus_assessment.knn import (
     run_knn,
     score_knn,
     split,
+    vectors_by_key,
     vote,
 )
 from georeset_corpus_assessment.legend import Legend
@@ -164,3 +165,10 @@ def test_run_knn_splits_searches_votes_and_reports(legend: Legend) -> None:
     assert set(report.metrics["k"].to_list()) == {1, 2}
     assert sets.regions.sort("test")["test"].to_list() == [False, False, True]
     assert sets.regions.filter(pl.col("test"))["parent"].to_list() == [rome]
+
+
+def test_vectors_by_key_gives_each_sentence_its_text_vector() -> None:
+    keys = pl.DataFrame({"id": ["a", "b", "c"], "text_sha256": ["k1", "k1", "k2"]})
+    stored = pl.DataFrame({"text_sha256": ["k1", "k1"], "vector": [[1.0], [1.0]]})
+    found = vectors_by_key(keys, stored)
+    assert found.sort("id")["id"].to_list() == ["a", "b"]

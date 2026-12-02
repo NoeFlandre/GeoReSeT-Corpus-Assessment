@@ -43,6 +43,7 @@ from georeset_corpus_assessment.knn import (
     choose_test_area,
     fill_by_text,
     run_knn,
+    vectors_by_key,
     with_parent,
 )
 from georeset_corpus_assessment.legend import Legend, load_legend
@@ -246,11 +247,11 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     return parser
 
 
-def _source_files(prefix: str) -> list[str]:  # pragma: no cover
+def _source_files(
+    prefix: str, revision: str = settings.SOURCE_DATASET_REVISION
+) -> list[str]:  # pragma: no cover
     files = HfApi().list_repo_files(
-        settings.SOURCE_DATASET,
-        repo_type="dataset",
-        revision=settings.SOURCE_DATASET_REVISION,
+        settings.SOURCE_DATASET, repo_type="dataset", revision=revision
     )
     return [
         name for name in files if name.startswith(prefix) and name.endswith(".parquet")
@@ -258,14 +259,16 @@ def _source_files(prefix: str) -> list[str]:  # pragma: no cover
 
 
 def _read_source(
-    names: list[str], columns: list[str]
+    names: list[str],
+    columns: list[str],
+    revision: str = settings.SOURCE_DATASET_REVISION,
 ) -> pl.DataFrame:  # pragma: no cover
     paths = [
         hf_hub_download(
             settings.SOURCE_DATASET,
             filename=name,
             repo_type="dataset",
-            revision=settings.SOURCE_DATASET_REVISION,
+            revision=revision,
         )
         for name in names
     ]
@@ -496,12 +499,20 @@ def _write_atomic(path: Path, text: str) -> None:  # pragma: no cover
 
 def _knn_vectors(args: argparse.Namespace) -> None:  # pragma: no cover
     pool = pl.read_parquet(args.root / "pool.parquet", columns=["id", "text"])
-    wanted = pool["id"].implode()
+    decisions = settings.LABELLING_ROUNDS[_round(args.root)]
+    keys = _read_source([decisions], ["id", "text_sha256"]).filter(
+        pl.col("id").is_in(pool["id"].implode())
+    )
+    wanted = keys["text_sha256"].unique().implode()
+    revision = settings.EMBEDDINGS_REVISION
     kept = [
-        _read_source([name], ["id", "vector"]).filter(pl.col("id").is_in(wanted))
-        for name in _source_files("embeddings/")
+        _read_source([name], ["text_sha256", "vector"], revision).filter(
+            pl.col("text_sha256").is_in(wanted)
+        )
+        for name in _source_files("embeddings/", revision)
     ]
-    fill_by_text(pool, pl.concat(kept)).write_parquet(args.root / "vectors.parquet")
+    vectors = vectors_by_key(keys, pl.concat(kept))
+    fill_by_text(pool, vectors).write_parquet(args.root / "vectors.parquet")
 
 
 def _knn_embed(args: argparse.Namespace) -> None:  # pragma: no cover

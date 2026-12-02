@@ -124,7 +124,11 @@ class VllmEncoder:  # pragma: no cover
         from vllm import LLM  # noqa: PLC0415  # ty: ignore[import-not-found]
 
         self._llm = LLM(
-            model=str(model_dir), runner="pooling", max_model_len=MAX_TOKENS, seed=0
+            model=str(model_dir),
+            runner="pooling",
+            dtype="bfloat16",
+            max_model_len=MAX_TOKENS,
+            seed=0,
         )
 
     def __call__(self, texts: Sequence[str]) -> np.ndarray:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 SOURCE_DATASET = "NoeFlandre/GeoReSeT-Corpus"
 SOURCE_DATASET_REVISION = "2d89d7c40c3fc7f87b4d34f94eeb172a7182a49e"
+# The corpus vectors keyed by text (``embeddings/``: text_sha256, vector), from v2.3 on.
+EMBEDDINGS_REVISION = "v2.3"
 # Labelling rounds: one land-use decision per sentence (`yes`, `no` or `failed`).
 LABELLING_ROUNDS = {
     "lfm25-dspark-p2fb4856": "labels/lfm25-dspark-p2fb4856/decisions.parquet",
