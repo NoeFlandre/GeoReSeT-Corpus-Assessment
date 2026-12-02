@@ -9,7 +9,12 @@ import polars as pl
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.card import front_matter, markdown_table
-from georeset_corpus_assessment.publish import variant_prefix
+from georeset_corpus_assessment.publish import (
+    KNN_MAP,
+    MAP,
+    POLYGON_MAP,
+    variant_prefix,
+)
 
 if TYPE_CHECKING:
     from georeset_corpus_assessment.card import KnnResults, PlaceResults
@@ -42,6 +47,7 @@ class Variant:
     knn: KnnResults | None = None
     places: PlaceResults | None = None
     labelling_round: str = settings.DEFAULT_ROUND
+    polygon_map: bool = False
 
 
 def render_comparison(yes: Variant, no: Variant, gemma: Variant | None = None) -> str:
@@ -64,7 +70,11 @@ Micro F1 on {yes.summary.sentences:,} sentences per pool. Higher is better. The 
 
 {folders_table(pools)}
 
-Each folder has the model's answer for each sentence, the scores at every level, a map and its own card.
+Each folder has the model's answer for each sentence, the scores at every level, its maps and its own card.
+
+## Maps
+
+{maps_section(pools)}
 
 ## Method
 
@@ -114,6 +124,28 @@ _CELLS = (
     ("baseline_micro_f1", 1),
     ("baseline_micro_f1", 3),
 )
+
+
+def maps_section(pools: list[Variant]) -> str:
+    """Return each pool's maps: where its sample is, its places, its KNN regions."""
+    return "\n\n".join(_pool_maps(pool) for pool in pools)
+
+
+def _pool_maps(pool: Variant) -> str:
+    folder = variant_prefix(pool.landuse, pool.labelling_round)
+    name = _pool_name(pool)
+    lines = [
+        f"### {name}",
+        "",
+        f"![Where the sample of {name} is: sentences per H3 cell]({folder}{MAP})",
+    ]
+    if pool.polygon_map:
+        lines.append(
+            f"![The places (polygons) of the sample of {name}]({folder}{POLYGON_MAP})"
+        )
+    if pool.knn is not None:
+        lines.append(f"![Neighbour and test regions of {name}]({folder}{KNN_MAP})")
+    return "\n".join(lines)
 
 
 def folders_table(pools: list[Variant]) -> str:

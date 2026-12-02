@@ -4,6 +4,7 @@
 - ``work``: answer queued items on one GPU (worker job).
 - ``control``: run the controller loop until every item is done (CPU job).
 - ``knn-vectors``: keep the corpus embeddings of the pool sentences (CPU job).
+- ``sample-shapes``: keep the polygons of the sample, for the map of places (CPU job).
 - ``knn-embed``: embed the pool sentences the corpus has no vector for (GPU job).
 - ``knn``: experiment 2, split by region, search neighbours on one GPU, vote and score.
 - ``knn-places``: experiment 3, the same per place (all its sentences pooled).
@@ -72,6 +73,7 @@ from georeset_corpus_assessment.prepare import (
     select_part,
 )
 from georeset_corpus_assessment.publish import (
+    POLYGON_MAP,
     PREDICTIONS,
     CardInputs,
     comparison_operations,
@@ -103,6 +105,7 @@ if TYPE_CHECKING:
 
 CYCLE_SECONDS = 60
 KNN_DIR = "knn"
+SHAPES_FILE = "shapes.parquet"
 PLACES_DIR = "knn_places"
 POOL_COLUMNS = ["id", "text", "cell", "polygon_id", "gold_codes"]
 STOP_BEFORE_END_MINUTES = 20
@@ -160,6 +163,12 @@ def _add_knn_commands(  # pragma: no cover
     vectors_cmd = commands.add_parser("knn-vectors", help="Keep the pool's vectors")
     vectors_cmd.add_argument("--root", type=Path, required=True)
     vectors_cmd.set_defaults(handler=_knn_vectors)
+
+    shapes_cmd = commands.add_parser(
+        "sample-shapes", help="Keep the polygons of the sample, for its map (CPU)"
+    )
+    shapes_cmd.add_argument("--root", type=Path, required=True)
+    shapes_cmd.set_defaults(handler=_sample_shapes)
 
     embed_cmd = commands.add_parser(
         "knn-embed", help="Embed the pool sentences with no stored vector (GPU)"
@@ -278,19 +287,14 @@ def _read_source(
     return table
 
 
-def _kept_vectors(
-    name: str, revision: str, wanted: pl.Series
+def _kept_rows(
+    name: str, revision: str, key: str, wanted: pl.Series
 ) -> pl.DataFrame:  # pragma: no cover
-    """Return the wanted rows of one vector file; only those are read into memory."""
+    """Return the wanted rows of one source file; only those are read into memory."""
     path = hf_hub_download(
         settings.SOURCE_DATASET, filename=name, repo_type="dataset", revision=revision
     )
-    rows = (
-        pl.scan_parquet(path)
-        .select("text_sha256", "vector")
-        .filter(pl.col("text_sha256").is_in(wanted))
-        .collect()
-    )
+    rows = pl.scan_parquet(path).filter(pl.col(key).is_in(wanted.implode())).collect()
     Path(path).resolve().unlink()
     return rows
 
@@ -520,14 +524,37 @@ def _knn_vectors(args: argparse.Namespace) -> None:  # pragma: no cover
     keys = _read_source([decisions], ["id", "text_sha256"]).filter(
         pl.col("id").is_in(pool["id"].implode())
     )
-    wanted = keys["text_sha256"].unique().implode()
+    wanted = keys["text_sha256"].unique()
     revision = settings.EMBEDDINGS_REVISION
     kept = [
-        _kept_vectors(name, revision, wanted)
+        _kept_rows(name, revision, "text_sha256", wanted).select(
+            "text_sha256", "vector"
+        )
         for name in _source_files("embeddings/", revision)
     ]
     vectors = vectors_by_key(keys, pl.concat(kept))
     fill_by_text(pool, vectors).write_parquet(args.root / "vectors.parquet")
+
+
+def _shapes(root: Path) -> list:  # pragma: no cover
+    """Return the polygons of the sample, when ``sample-shapes`` has kept them."""
+    path = root / SHAPES_FILE
+    if not path.exists():
+        return []
+    import shapely  # noqa: PLC0415
+
+    return list(shapely.from_wkb(pl.read_parquet(path)["geometry"].to_list()))
+
+
+def _sample_shapes(args: argparse.Namespace) -> None:  # pragma: no cover
+    wanted = pl.read_parquet(args.root / "order.parquet")["polygon_id"].unique()
+    kept = [
+        _kept_rows(name, settings.SOURCE_DATASET_REVISION, "polygon_id", wanted)
+        for name in _source_files("polygons/shapes/")
+    ]
+    shapes = pl.concat(kept).select("polygon_id", "geometry")
+    shapes.write_parquet(args.root / SHAPES_FILE)
+    print(f"shapes {shapes.height:,} of {wanted.len():,} polygons")  # noqa: T201
 
 
 def _knn_embed(args: argparse.Namespace) -> None:  # pragma: no cover
@@ -624,6 +651,7 @@ def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
         captioner=_record(args.root).get("captioner", ""),
         source_revision=_record(args.root).get("source_revision", ""),
         task=_record(args.root).get("task", "eunis"),
+        shapes=_shapes(args.root),
     )
     metrics = finalize(args.root / "results", args.root / "final", inputs)
     print(metrics)  # noqa: T201
@@ -675,6 +703,7 @@ def _variant(root: Path) -> Variant:  # pragma: no cover
         pool=record["pool"],
         knn=knn,
         places=places,
+        polygon_map=(root / "final" / POLYGON_MAP).exists(),
         labelling_round=record.get("labelling_round", settings.DEFAULT_ROUND),
     )
 

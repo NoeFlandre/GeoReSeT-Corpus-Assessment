@@ -24,11 +24,21 @@ if TYPE_CHECKING:
     import polars as pl
     from matplotlib.axes import Axes
     from matplotlib.collections import PolyCollection
+    from matplotlib.colorbar import Colorbar
     from matplotlib.figure import Figure
+    from shapely.geometry.base import BaseGeometry
 
 LAND_FILE = "assets/ne_110m_land.geojson"  # Natural Earth 5.1.2, public domain
 Ring = list[tuple[float, float]]
 MARGIN = 3.0
+# The shared dark style of the GeoReSeT maps.
+BACKGROUND = "#0b0e14"
+LAND = "#1b2130"
+COAST = "#2e3648"
+TEXT = "#d8dee9"
+AMBER = "#ffb000"
+MAGENTA = "#ff3d8b"
+AMBER_RAMP = ("#4a3200", AMBER, "#fff0c2")
 
 
 def load_land() -> list[Ring]:
@@ -77,18 +87,66 @@ def hexagons(rows: pl.DataFrame) -> tuple[list[Ring], list[int]]:
 def draw(rows: pl.DataFrame, rings: list[Ring], target: Path) -> Path:
     """Draw the sentences per sampling cell over the land outlines, as PNG."""
     from matplotlib.collections import PolyCollection  # noqa: PLC0415
+    from matplotlib.colors import LinearSegmentedColormap  # noqa: PLC0415
     from matplotlib.ticker import MaxNLocator  # noqa: PLC0415
 
     figure, axes = _land_map(rings)
     outlines, counts = hexagons(rows)
-    cells = PolyCollection(outlines, array=counts, cmap="viridis", linewidths=0)
+    ramp = LinearSegmentedColormap.from_list("amber", AMBER_RAMP)
+    cells = PolyCollection(outlines, array=counts, cmap=ramp, linewidths=0)
     axes.add_collection(cells)
-    label = f"Sentences per H3 cell (resolution {H3_RESOLUTION})"
-    figure.colorbar(
+    label = f"Units per H3 cell (resolution {H3_RESOLUTION})"
+    bar = figure.colorbar(
         cells, ax=axes, shrink=0.6, label=label, ticks=MaxNLocator(integer=True)
     )
+    _style_bar(bar)
     area = bounds(rows["lon"].to_list(), rows["lat"].to_list())
-    return _save(figure, axes, area, f"Where the {rows.height:,} sentences are", target)
+    return _save(figure, axes, area, f"Where the {rows.height:,} units are", target)
+
+
+def polygon_rings(geometries: Sequence[BaseGeometry]) -> list[Ring]:
+    """Return the outer ring of every polygon part, as (lon, lat) points."""
+    parts = [
+        part
+        for geometry in geometries
+        for part in getattr(geometry, "geoms", [geometry])
+        if part.geom_type == "Polygon"
+    ]
+    return [list(part.exterior.coords) for part in parts]
+
+
+def draw_polygons(
+    geometries: Sequence[BaseGeometry], rings: list[Ring], target: Path
+) -> Path:
+    """Draw the places (OpenStreetMap polygons) of the sample, as PNG.
+
+    Each polygon gets a thin edge so small places stay visible at world scale.
+    """
+    from matplotlib.collections import PolyCollection  # noqa: PLC0415
+
+    figure, axes = _land_map(rings)
+    outlines = polygon_rings(geometries)
+    axes.add_collection(
+        PolyCollection(
+            outlines, facecolors=AMBER, edgecolors=AMBER, linewidths=0.4, alpha=0.8
+        )
+    )
+    points = [point for ring in outlines for point in ring]
+    area = bounds([lon for lon, _ in points], [lat for _, lat in points])
+    title = f"The {len(geometries):,} places of the sample"
+    return _save(figure, axes, area, title, target)
+
+
+def _style_legend(axes: Axes) -> None:
+    legend = axes.legend(loc="lower left", facecolor=BACKGROUND, edgecolor=COAST)
+    for text in legend.get_texts():
+        text.set_color(TEXT)
+
+
+def _style_bar(bar: Colorbar) -> None:
+    bar.ax.yaxis.label.set_color(TEXT)
+    bar.ax.tick_params(colors=TEXT)
+    bar.outline.set_edgecolor(COAST)
 
 
 def draw_split(
@@ -96,11 +154,11 @@ def draw_split(
 ) -> Path:
     """Draw the training and test regions of the KNN split, as PNG."""
     figure, axes = _land_map(rings)
-    axes.add_collection(_regions(train, "#4c78a8", "Neighbours"))
-    axes.add_collection(_regions(test, "#f58518", "Test"))
+    axes.add_collection(_regions(train, AMBER, "Neighbours"))
+    axes.add_collection(_regions(test, MAGENTA, "Test"))
     points = [point for cell in [*train, *test] for point in outline(cell)]
     area = bounds([lon for lon, _ in points], [lat for _, lat in points])
-    axes.legend(loc="lower left")
+    _style_legend(axes)
     return _save(
         figure, axes, area, "Neighbour and test regions (H3 resolution 2)", target
     )
@@ -120,10 +178,11 @@ def _land_map(rings: list[Ring]) -> tuple[Figure, Axes]:
     mpl.use("Agg")
     import matplotlib.pyplot as plt  # noqa: PLC0415
 
-    figure, axes = plt.subplots(figsize=(14, 7), dpi=150)
+    figure, axes = plt.subplots(figsize=(14, 7), dpi=150, facecolor=BACKGROUND)
+    axes.set_facecolor(BACKGROUND)
     for ring in rings:
         xs, ys = zip(*ring, strict=True)
-        axes.fill(xs, ys, color="#e4e4e4", edgecolor="#b0b0b0", linewidth=0.3)
+        axes.fill(xs, ys, color=LAND, edgecolor=COAST, linewidth=0.3)
     return figure, axes
 
 
@@ -141,8 +200,8 @@ def _save(
     axes.set_ylim(south, north)
     axes.set_aspect("equal")
     axes.set_axis_off()
-    axes.set_title(title)
+    axes.set_title(title, color=TEXT)
     target.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(target, bbox_inches="tight")
+    figure.savefig(target, bbox_inches="tight", facecolor=BACKGROUND)
     plt.close(figure)
     return target

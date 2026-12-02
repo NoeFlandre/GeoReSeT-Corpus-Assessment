@@ -101,3 +101,15 @@ def test_pool_without_knn_lists_only_the_model_configs(legend: Legend) -> None:
     assert "- config_name: landuse-no-lfm-predictions\n" in text
     assert "landuse-no-lfm-knn-metrics" not in text
     assert "landuse-no-lfm-places-metrics" not in text
+
+
+def test_maps_show_each_pool_its_places_and_its_regions(legend: Legend) -> None:
+    yes = replace(make_variant(legend, "yes", 10), polygon_map=True)
+    no = replace(make_variant(legend, "no", 20), knn=None, places=None)
+    text = render_comparison(yes, no)
+    assert "(landuse-yes-lfm/assets/worldmap.png)" in text
+    assert "(landuse-yes-lfm/assets/polygons.png)" in text
+    assert "(landuse-yes-lfm/assets/knn_split.png)" in text
+    assert "(landuse-no-lfm/assets/worldmap.png)" in text
+    assert "landuse-no-lfm/assets/polygons.png" not in text
+    assert "landuse-no-lfm/assets/knn_split.png" not in text

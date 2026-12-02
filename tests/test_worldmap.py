@@ -5,10 +5,12 @@ import polars as pl
 
 from georeset_corpus_assessment.worldmap import (
     bounds,
+    draw_polygons,
     draw_split,
     hexagons,
     land_rings,
     load_land,
+    polygon_rings,
 )
 
 
@@ -46,4 +48,22 @@ def test_draw_split_shows_train_and_test_regions(tmp_path: Path) -> None:
     rome = h3.cell_to_parent(h3.latlng_to_cell(41.9, 12.5, 5), 2)
     land = [[(0.0, 40.0), (15.0, 40.0), (15.0, 50.0), (0.0, 40.0)]]
     target = draw_split([paris], [rome], land, tmp_path / "split.png")
+    assert target.stat().st_size > 0
+
+
+def test_polygon_rings_split_multipolygons() -> None:
+    from shapely.geometry import MultiPolygon, box  # noqa: PLC0415
+
+    rings = polygon_rings(
+        [box(0, 0, 1, 1), MultiPolygon([box(2, 2, 3, 3), box(4, 4, 5, 5)])]
+    )
+    assert len(rings) == 3
+    assert rings[0][0] == (1.0, 0.0)
+
+
+def test_draw_polygons_writes_a_map(tmp_path: Path) -> None:
+    from shapely.geometry import box  # noqa: PLC0415
+
+    land = [[(0.0, 40.0), (15.0, 40.0), (15.0, 50.0), (0.0, 40.0)]]
+    target = draw_polygons([box(2.3, 48.8, 2.4, 48.9)], land, tmp_path / "places.png")
     assert target.stat().st_size > 0
