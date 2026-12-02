@@ -9,7 +9,7 @@ import polars as pl
 
 from georeset_corpus_assessment.parsing import Prediction, parse_prediction
 from georeset_corpus_assessment.prompt import (
-    PROMPT_VERSION,
+    TASKS,
     build_messages,
     candidates,
 )
@@ -48,6 +48,7 @@ class RunConfig:
     seed: int
     engine: str
     gpu: str
+    task: str = "eunis"
 
 
 def interpret(generation: Generation, valid: frozenset[str]) -> Prediction:
@@ -57,9 +58,11 @@ def interpret(generation: Generation, valid: frozenset[str]) -> Prediction:
     return parse_prediction(generation.text, valid)
 
 
-def build_prompts(batch: pl.DataFrame, legend: Legend) -> list[list[dict[str, str]]]:
+def build_prompts(
+    batch: pl.DataFrame, legend: Legend, task: str = "eunis"
+) -> list[list[dict[str, str]]]:
     """Return the chat prompt of every sentence of the batch, in order."""
-    return [build_messages(text, legend) for text in batch["text"].to_list()]
+    return [build_messages(text, legend, task) for text in batch["text"].to_list()]
 
 
 def build_rows(
@@ -95,7 +98,7 @@ def build_rows(
                 "predicted": list(prediction.identifiers),
                 "invalid": list(prediction.invalid),
                 "parse_error": prediction.error or "",
-                "prompt_version": PROMPT_VERSION,
+                "prompt_version": TASKS[config.task][0],
                 "model_id": config.model_id,
                 "model_revision": config.model_revision,
                 "dataset_revision": config.dataset_revision,

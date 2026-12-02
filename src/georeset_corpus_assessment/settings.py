@@ -9,6 +9,11 @@ LABELLING_ROUNDS = {
     "lfm25-dspark-p2fb4856": "labels/lfm25-dspark-p2fb4856/decisions.parquet",
     "gemma4-e4b-p2fb4856": "labels/gemma4-e4b-p2fb4856/decisions.parquet",
 }
+# How each labelling round reads on the cards.
+LABELLER_NAMES = {
+    "lfm25-dspark-p2fb4856": "LFM2.5-2.6B",
+    "gemma4-e4b-p2fb4856": "Gemma 4 E4B-it",
+}
 # The round behind the published `landuse-yes/` and `landuse-no/` pools.
 DEFAULT_ROUND = "lfm25-dspark-p2fb4856"
 # The pool is either the sentences labelled land use (`yes`) or the others (`no`).

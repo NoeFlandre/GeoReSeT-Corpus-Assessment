@@ -54,22 +54,44 @@ def to_raster_crs(geometries: Sequence[BaseGeometry]) -> list[BaseGeometry]:
     return [transform(to_raster, geometry) for geometry in geometries]
 
 
-def polygon_shares(geometry: BaseGeometry, src: DatasetReader) -> Label:
-    """Return each class's share over the pixels whose centres lie in the polygon."""
+def polygon_shares(
+    geometry: BaseGeometry,
+    src: DatasetReader,
+    nodata: int = NODATA,
+    max_pixels: int | None = None,
+) -> Label:
+    """Return each class's share over the pixels whose centres lie in the polygon.
+
+    With ``max_pixels``, a larger window is read at a coarser scale (the raster's
+    overviews), so very large polygons stay cheap to read.
+    """
+    from affine import Affine  # noqa: PLC0415
     from rasterio.features import geometry_mask, geometry_window  # noqa: PLC0415
 
     window = geometry_window(src, [geometry])
-    pixels = src.read(1, window=window)
-    mask = geometry_mask(
-        [geometry],
-        out_shape=pixels.shape,
-        transform=src.window_transform(window),
-        invert=True,
+    height, width = read_shape(int(window.height), int(window.width), max_pixels)
+    pixels = src.read(1, window=window, out_shape=(height, width))
+    transform = src.window_transform(window) * Affine.scale(
+        window.width / width, window.height / height
     )
-    inside = pixels[mask]
+    mask = geometry_mask(
+        [geometry], out_shape=pixels.shape, transform=transform, invert=True
+    )
+    return _shares(pixels[mask], nodata)
+
+
+def read_shape(height: int, width: int, max_pixels: int | None) -> tuple[int, int]:
+    """Return the shape to read a window at: as is, or scaled down to ``max_pixels``."""
+    if not max_pixels or height * width <= max_pixels:
+        return max(1, height), max(1, width)
+    scale = (height * width / max_pixels) ** 0.5
+    return max(1, round(height / scale)), max(1, round(width / scale))
+
+
+def _shares(inside: np.ndarray, nodata: int) -> Label:
     if inside.size == 0:
         return Label(reason="no_pixel_centre")
-    valid = inside[inside != NODATA]
+    valid = inside[inside != nodata]
     if valid.size == 0:
         return Label(reason="all_nodata")
     values, counts = np.unique(valid, return_counts=True)
@@ -102,29 +124,34 @@ def _boxes_overlap(box: tuple[float, float, float, float], bounds: BoundingBox) 
     )
 
 
-def centroid_label(point: Point, src: DatasetReader) -> Label:
+def centroid_label(point: Point, src: DatasetReader, nodata: int = NODATA) -> Label:
     """Return the label of the pixel under a point, or why there is none."""
     if not _inside(point.x, point.y, src.bounds):
         return Label(reason="centroid_outside_raster")
     row, col = src.index(point.x, point.y)
     code = int(src.read(1, window=((row, row + 1), (col, col + 1)))[0, 0])
-    if code == NODATA:
+    if code == nodata:
         return Label(reason="nodata")
     return Label(codes=(code,), shares=(1.0,), max_code=code, method="centroid")
 
 
-def label_polygon(geometry: BaseGeometry, src: DatasetReader) -> Label:
-    """Return the EUNIS label of one polygon, in the raster's CRS.
+def label_polygon(
+    geometry: BaseGeometry,
+    src: DatasetReader,
+    nodata: int = NODATA,
+    max_pixels: int | None = None,
+) -> Label:
+    """Return the label of one polygon, in the raster's CRS.
 
     The shares over the pixels whose centres lie inside the polygon; when none does,
     the pixel under its centroid. Polygons outside the raster have no label.
     """
     if not _boxes_overlap(geometry.bounds, src.bounds):
         return Label(reason="bounding_box_no_overlap")
-    label = polygon_shares(geometry, src)
+    label = polygon_shares(geometry, src, nodata, max_pixels)
     if label.method is not None or label.reason == "all_nodata":
         return label
-    return centroid_label(geometry.centroid, src)
+    return centroid_label(geometry.centroid, src, nodata)
 
 
 def label_polygons(

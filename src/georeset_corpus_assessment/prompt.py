@@ -59,10 +59,32 @@ def candidate_block(legend: Legend) -> str:
     )
 
 
-def build_messages(sentence: str, legend: Legend) -> list[dict[str, str]]:
-    """Return the chat messages for one sentence."""
-    user = f"Habitat classes:\n{candidate_block(legend)}\n\nSentence:\n{sentence}"
+WORLDCOVER_VERSION = "worldcover-zero-shot-v1"
+WORLDCOVER_INSTRUCTIONS = (
+    "You read one sentence about a place and name the ESA WorldCover land-cover "
+    "classes of the area around that place. The sentence may be about a building, "
+    "a business or an event: use any clue about the location (town or countryside, "
+    "coast, mountains, forest, water, farmland) to infer the surrounding land cover. "
+    "Most places have one to three classes. Name every class that is likely, even if "
+    "the sentence does not state it. Use only identifiers from the list. Think "
+    "briefly, in a few sentences, then end with one line: "
+    "`FINAL: <identifiers separated by commas>`. Answer `FINAL: none` only if the "
+    "sentence gives no clue at all about the place."
+)
+# Task -> (prompt version, system instructions, heading of the class list).
+TASKS = {
+    "eunis": (PROMPT_VERSION, INSTRUCTIONS, "Habitat classes"),
+    "worldcover": (WORLDCOVER_VERSION, WORLDCOVER_INSTRUCTIONS, "Land-cover classes"),
+}
+
+
+def build_messages(
+    sentence: str, legend: Legend, task: str = "eunis"
+) -> list[dict[str, str]]:
+    """Return the chat messages for one sentence, for the EUNIS or WorldCover task."""
+    _, instructions, heading = TASKS[task]
+    user = f"{heading}:\n{candidate_block(legend)}\n\nSentence:\n{sentence}"
     return [
-        {"role": "system", "content": INSTRUCTIONS},
+        {"role": "system", "content": instructions},
         {"role": "user", "content": user},
     ]

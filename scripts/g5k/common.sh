@@ -12,10 +12,10 @@ UV_VERSION=0.11.32
 # unpack_env <folder>: unpack the shared Python environment into a node folder.
 unpack_env() {
   mkdir -p "$1/venv"
-  zstd -dcq "$ROOT/env/venv.tar.zst" | tar -C "$1/venv" -xf -
+  zstd -dcq "$HOME/gr-eval/env/venv.tar.zst" | tar -C "$1/venv" -xf -
 }
 
 # Run the package from the deployed code, with the unpacked environment's libraries.
 georeset() {
-  PYTHONPATH="$ROOT/code/src" "$VENV/bin/python" -m georeset_corpus_assessment.cli "$@"
+  PYTHONPATH="$HOME/gr-eval/code/src" "$VENV/bin/python" -m georeset_corpus_assessment.cli "$@"
 }

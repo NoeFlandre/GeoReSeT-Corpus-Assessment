@@ -9,6 +9,7 @@ nav:
   - Home: index.md
   - Code quality: code-quality.md
   - EUNIS evaluation: evaluation.md
+  - Status and handoff: status.md
 markdown_extensions:
   - admonition
   - pymdownx.details

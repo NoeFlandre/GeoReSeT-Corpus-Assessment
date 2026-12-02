@@ -4,8 +4,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from rasterio.io import MemoryFile
-from rasterio.transform import from_origin
 from shapely.geometry import Polygon, box
 
 from georeset_corpus_assessment.labelling import (
@@ -20,6 +18,7 @@ from georeset_corpus_assessment.labelling import (
     polygon_shares,
     to_raster_crs,
 )
+from support import write_raster
 
 
 @pytest.fixture
@@ -28,21 +27,7 @@ def raster_path(tmp_path: Path) -> Path:
     data = np.full((10, 10), 2, dtype=np.uint16)
     data[:, :5] = 1
     data[0, 0] = NODATA
-    path = tmp_path / "eunis.tif"
-    with MemoryFile() as memory:
-        with memory.open(
-            driver="GTiff",
-            height=10,
-            width=10,
-            count=1,
-            dtype="uint16",
-            crs="EPSG:3035",
-            transform=from_origin(0, 10, 1, 1),
-            nodata=NODATA,
-        ) as dst:
-            dst.write(data, 1)
-        path.write_bytes(memory.read())
-    return path
+    return write_raster(tmp_path / "eunis.tif", data)
 
 
 def test_polygon_over_one_class_has_that_class_alone(raster_path: Path) -> None:

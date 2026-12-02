@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -43,6 +44,17 @@ from georeset_corpus_assessment.knn import (
     with_parent,
 )
 from georeset_corpus_assessment.legend import Legend, load_legend
+from georeset_corpus_assessment.photos import (
+    CAPTIONERS,
+    captions_of,
+    eligible_pool,
+    for_captioner,
+    gold_codes_of,
+    paired_photos,
+    sampled_order,
+    stored_index,
+    texts_of,
+)
 from georeset_corpus_assessment.pipeline import RunConfig
 from georeset_corpus_assessment.places import run_places
 from georeset_corpus_assessment.pool import landuse_ids
@@ -58,6 +70,7 @@ from georeset_corpus_assessment.publish import (
     CardInputs,
     comparison_operations,
     finalize,
+    folder_prefix,
     legacy_deletions,
     operations,
     variant_prefix,
@@ -86,6 +99,31 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover
     return 0
 
 
+def _add_photo_commands(  # pragma: no cover
+    commands: argparse._SubParsersAction,
+) -> None:
+    photos_cmd = commands.add_parser(
+        "prepare-photos", help="Build the photo pool and order"
+    )
+    photos_cmd.add_argument("--compact", type=Path, required=True)
+    photos_cmd.add_argument("--index", type=Path, required=True)
+    photos_cmd.add_argument("--raster", type=Path, required=True)
+    photos_cmd.add_argument("--out", type=Path, required=True)
+    photos_cmd.set_defaults(handler=_prepare_photos)
+
+    photo_root_cmd = commands.add_parser(
+        "photo-root", help="Set up one captioner's run"
+    )
+    photo_root_cmd.add_argument("--prepared", type=Path, required=True)
+    photo_root_cmd.add_argument("--root", type=Path, required=True)
+    photo_root_cmd.add_argument(
+        "--captioner", choices=sorted(CAPTIONERS), required=True
+    )
+    photo_root_cmd.add_argument("--legend", type=Path, required=True)
+    photo_root_cmd.add_argument("--revision", required=True)
+    photo_root_cmd.set_defaults(handler=_photo_root)
+
+
 def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     parser = argparse.ArgumentParser(prog="georeset")
     commands = parser.add_subparsers(required=True)
@@ -104,6 +142,7 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     )
     prepare_cmd.set_defaults(handler=_prepare)
 
+    _add_photo_commands(commands)
     work_cmd = commands.add_parser("work", help="Answer queued items on one GPU")
     work_cmd.add_argument("--root", type=Path, required=True)
     work_cmd.add_argument("--job", required=True)
@@ -210,6 +249,40 @@ def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
     print(f"pool {pool.height:,} sentences, order {order.height:,} rows")  # noqa: T201
 
 
+def _prepare_photos(args: argparse.Namespace) -> None:  # pragma: no cover
+    compact = args.compact
+    photos = paired_photos(
+        stored_index(args.index),
+        captions_of(compact, "gemma"),
+        captions_of(compact, "lfm"),
+    )
+    photos = gold_codes_of(photos, args.raster)
+    pool = eligible_pool(photos)
+    order = sampled_order(pool, texts_of(photos), settings.SEED, settings.LIMIT)
+    args.out.mkdir(parents=True, exist_ok=True)
+    pool.write_parquet(args.out / "pool.parquet")
+    order.write_parquet(args.out / "order.parquet")
+    print(f"eligible {pool.height:,} photos, order {order.height:,}")  # noqa: T201
+
+
+def _photo_root(args: argparse.Namespace) -> None:  # pragma: no cover
+    args.root.mkdir(parents=True, exist_ok=True)
+    order = pl.read_parquet(args.prepared / "order.parquet")
+    for_captioner(order, args.captioner).write_parquet(args.root / "order.parquet")
+    pl.read_parquet(args.prepared / "pool.parquet").write_parquet(
+        args.root / "pool.parquet"
+    )
+    shutil.copyfile(args.legend, args.root / "legend.parquet")
+    record = {
+        "landuse": "photos",
+        "unit": "photo",
+        "captioner": args.captioner,
+        "folder": f"photos-{args.captioner}",
+        "source_revision": args.revision,
+    }
+    (args.root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
+
+
 def _work(args: argparse.Namespace) -> None:  # pragma: no cover
     from georeset_corpus_assessment.engine import VllmEngine  # noqa: PLC0415
 
@@ -224,10 +297,11 @@ def _work(args: argparse.Namespace) -> None:  # pragma: no cover
         config=RunConfig(
             model_id=settings.MODEL_ID,
             model_revision=settings.MODEL_REVISION,
-            dataset_revision=settings.SOURCE_DATASET_REVISION,
+            dataset_revision=_source_revision(args.root),
             seed=settings.SEED,
             engine=settings.ENGINE,
             gpu=args.gpu,
+            task=_record(args.root).get("task", "eunis"),
         ),
         item_size=settings.ITEM_SIZE,
     )
@@ -358,6 +432,9 @@ def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
         knn=knn,
         places=places,
         labelling_round=_round(args.root),
+        unit=_record(args.root).get("unit", "sentence"),
+        captioner=_record(args.root).get("captioner", ""),
+        source_revision=_record(args.root).get("source_revision", ""),
     )
     metrics = finalize(args.root / "results", args.root / "final", inputs)
     print(metrics)  # noqa: T201
@@ -377,6 +454,17 @@ def _knn_and_places(
 
 def _variant_record(root: Path) -> dict:  # pragma: no cover
     return json.loads((root / "variant.json").read_text(encoding="utf-8"))
+
+
+def _record(root: Path) -> dict:  # pragma: no cover
+    return _variant_record(root)
+
+
+def _source_revision(root: Path) -> str:  # pragma: no cover
+    # A photo run records its own source; a corpus run the pinned corpus revision.
+    return (
+        _variant_record(root).get("source_revision") or settings.SOURCE_DATASET_REVISION
+    )
 
 
 def _landuse(root: Path) -> str:  # pragma: no cover
@@ -418,7 +506,7 @@ def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
             args.root / "results",
             args.root / "final",
             _experiment_folders(args.root),
-            prefix=variant_prefix(landuse, labelling_round),
+            prefix=folder_prefix(_record(args.root)),
         ),
         f"Publish the land use = {landuse} pool labelled by {labelling_round}",
     )

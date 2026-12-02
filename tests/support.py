@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from pathlib import Path
 
 import h3
 import numpy as np
@@ -143,3 +144,26 @@ def nearest_by_dot(
     scores = queries @ keys.T
     found = np.argsort(-scores, axis=1, kind="stable")[:, :k]
     return found, np.take_along_axis(scores, found, axis=1)
+
+
+def write_raster(path: Path, data: np.ndarray) -> Path:
+    """Write a 10 by 10 EPSG:3035 raster, unit pixels, origin (0, 10), nodata 65535."""
+    from rasterio.io import MemoryFile  # noqa: PLC0415
+    from rasterio.transform import from_origin  # noqa: PLC0415
+
+    from georeset_corpus_assessment.labelling import NODATA, RASTER_CRS  # noqa: PLC0415
+
+    with MemoryFile() as memory:
+        with memory.open(
+            driver="GTiff",
+            height=10,
+            width=10,
+            count=1,
+            dtype="uint16",
+            crs=RASTER_CRS,
+            transform=from_origin(0, 10, 1, 1),
+            nodata=NODATA,
+        ) as dst:
+            dst.write(data, 1)
+        path.write_bytes(memory.read())
+    return path

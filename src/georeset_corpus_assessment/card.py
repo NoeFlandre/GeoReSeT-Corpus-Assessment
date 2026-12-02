@@ -10,6 +10,7 @@ import polars as pl
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.knn import SPLIT_RESOLUTION, TEST_SHARE, VOTE_SHARE
 from georeset_corpus_assessment.legend import MAX_LEVEL
+from georeset_corpus_assessment.photos import CAPTIONERS
 from georeset_corpus_assessment.places import ALL, BUCKETS
 from georeset_corpus_assessment.prompt import build_messages, candidates
 
@@ -120,24 +121,26 @@ def results_table(metrics: pl.DataFrame, prefix: int) -> str:
     )
 
 
-def results_section(metrics: pl.DataFrame, summary: Summary) -> str:
+def results_section(
+    metrics: pl.DataFrame, summary: Summary, unit: str = "sentence"
+) -> str:
     """Return the table of the full run, the takeaway, and where smaller samples are."""
     prefixes = sorted(set(metrics["prefix"].to_list()))
     smaller = " and ".join(f"{prefix:,}" for prefix in prefixes[:-1])
     lines = [
         results_table(metrics, prefixes[-1]),
         "",
-        f"**In short:** {takeaway(metrics, summary)}",
+        f"**In short:** {takeaway(metrics, summary, unit)}",
     ]
     if smaller:
         lines += [
             "",
-            f"Scores on the first {smaller} sentences are in `metrics.parquet`.",
+            f"Scores on the first {smaller} {unit}s are in `metrics.parquet`.",
         ]
     return "\n".join(lines)
 
 
-def takeaway(metrics: pl.DataFrame, summary: Summary) -> str:
+def takeaway(metrics: pl.DataFrame, summary: Summary, unit: str = "sentence") -> str:
     """Return the plain-words summary of the full run against the baseline."""
     rows = metrics.filter(metrics["prefix"] == metrics["prefix"].max()).sort("level")
     micro, macro = _wins(rows, "micro_f1"), _wins(rows, "macro_f1")
@@ -148,7 +151,7 @@ def takeaway(metrics: pl.DataFrame, summary: Summary) -> str:
     )
     return (
         f"the model names {amount} classes than the map shows "
-        f"({summary.predicted_per_sentence:.2f} against {summary.gold_per_sentence:.2f} per sentence). "
+        f"({summary.predicted_per_sentence:.2f} against {summary.gold_per_sentence:.2f} per {unit}). "
         f"It beats the one-word baseline on micro F1 {_levels(micro)} and on macro F1 {_levels(macro)}. "
         "Macro F1 favours the model because the baseline never names a rare class."
     )
@@ -339,6 +342,52 @@ def front_matter(configs: str) -> str:
     return META.format(configs=configs)
 
 
+PHOTO_DATASET = "NoeFlandre/GeoReSeT-geotagged-photos"
+
+
+def render_photo_card(
+    metrics: pl.DataFrame,
+    summary: Summary,
+    pool: int,
+    captioner: str,
+    source_revision: str,
+) -> str:
+    """Return the full README of one captioner's photo run."""
+    name, _, source = CAPTIONERS[captioner]
+    body = f"""
+# GeoReSeT Corpus Assessment: photo captions written by {name}
+
+How much does a photo's caption tell about the habitat under the photo? A language model reads one caption and names the EUNIS habitat classes it thinks the place has. The model, the prompt and the scoring are the corpus eval's, so these numbers can be read beside the sentence runs.
+
+![Map of the photos: one hexagon per sampling area, coloured by number of photos](assets/worldmap.png)
+
+## Scoring
+
+- **Truth:** the single EUNIS class of the map's pixel under the photo's coordinates. Nodata pixels are dropped.
+- **Classes:** answers use the classes of the map's legend.
+- **Levels:** EUNIS is a tree. Answers are scored at level 1, 2 and 3, as in the corpus.
+- **F1** goes from 0 to 1, higher is better. **Micro F1** pools all answers. **Macro F1** scores each class on its own and averages them.
+- **Baseline:** always answer the most common true class of the sample.
+
+## Photos
+
+- **Source:** [{PHOTO_DATASET}](https://huggingface.co/datasets/{PHOTO_DATASET}), revision `{_short(source_revision)}`. Captions by [{name}](https://huggingface.co/{source}).
+- **Kept:** stored photos with both captions finished within the token budget and a classified pixel under them: {pool:,} photos.
+- **Sample:** each photo gets its H3 cell (resolution 5). Cells take turns, one photo from every cell, then a second from every cell, in a fixed random order (seed {settings.SEED}). The first {summary.sentences:,} photos are kept.
+- **Model:** `{settings.MODEL_ID}`, revision `{_short(settings.MODEL_REVISION)}`, {settings.DTYPE}.
+
+## Results
+
+{results_section(metrics, summary, unit="photo")}
+
+## Files
+
+- `data/`: the model's answer for each photo, with the photo, its gold class and its caption.
+- `metrics.parquet`: the scores at every prefix, and `summary.json`: the run's record.
+"""
+    return front_matter(BASE_CONFIGS) + body
+
+
 def experiment_sections(knn: KnnResults | None, places: PlaceResults | None) -> str:
     """Return the sections of the nearest-neighbour experiments that ran."""
     return (knn_section(knn) if knn else "") + (place_section(places) if places else "")
@@ -368,7 +417,7 @@ def render(  # noqa: PLR0913
     labeller = (
         ""
         if labelling_round == settings.DEFAULT_ROUND
-        else f", labelled by {labelling_round}"
+        else f", labelled by {settings.LABELLER_NAMES.get(labelling_round, labelling_round)}"
     )
     body = f"""
 # GeoReSeT Corpus Assessment: land use = {landuse}{labeller}

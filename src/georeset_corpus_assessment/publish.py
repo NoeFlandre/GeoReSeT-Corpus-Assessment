@@ -14,8 +14,13 @@ import polars as pl
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
 from georeset_corpus_assessment import settings
-from georeset_corpus_assessment.card import render
-from georeset_corpus_assessment.scoring import PREFIXES, score_prefixes, summarize
+from georeset_corpus_assessment.card import render, render_photo_card
+from georeset_corpus_assessment.scoring import (
+    PREFIXES,
+    Summary,
+    score_prefixes,
+    summarize,
+)
 from georeset_corpus_assessment.workqueue import item_index
 from georeset_corpus_assessment.worldmap import draw, draw_split
 
@@ -33,6 +38,10 @@ KNN_MAP = "assets/knn_split.png"
 EXTRAS = ("metrics.parquet", "README.md", "summary.json", MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
 VARIANT_FOLDER = "landuse-"
+PHOTO_FOLDER = "photos-"
+ROUND_FOLDERS = {"gemma4-e4b-p2fb4856": "gemma"}
+# Folders of earlier names, removed by the next publish of the comparison.
+RETIRED_FOLDERS = ("landuse-yes-gemma4-e4b-p2fb4856/",)
 
 
 def result_files(results: Path) -> list[Path]:
@@ -52,6 +61,26 @@ class CardInputs:
     knn: KnnResults | None = None
     places: PlaceResults | None = None
     labelling_round: str = settings.DEFAULT_ROUND
+    unit: str = "sentence"
+    captioner: str = ""
+    source_revision: str = ""
+
+
+def _card(metrics: pl.DataFrame, summary: Summary, inputs: CardInputs) -> str:
+    if inputs.unit == "photo":
+        return render_photo_card(
+            metrics, summary, inputs.pool, inputs.captioner, inputs.source_revision
+        )
+    return render(
+        metrics,
+        summary,
+        inputs.legend,
+        inputs.pool,
+        knn=inputs.knn,
+        places=inputs.places,
+        landuse=inputs.landuse,
+        labelling_round=inputs.labelling_round,
+    )
 
 
 def finalize(
@@ -75,20 +104,14 @@ def finalize(
             inputs.rings,
             out / KNN_MAP,
         )
-    card = render(
-        metrics,
-        summary,
-        inputs.legend,
-        inputs.pool,
-        knn=inputs.knn,
-        places=inputs.places,
-        landuse=inputs.landuse,
-        labelling_round=inputs.labelling_round,
-    )
+    card = _card(metrics, summary, inputs)
     (out / "README.md").write_text(card, encoding="utf-8")
     record = {
         "landuse": inputs.landuse,
         "labelling_round": inputs.labelling_round,
+        "unit": inputs.unit,
+        "captioner": inputs.captioner,
+        "source_revision": inputs.source_revision,
         "model": settings.MODEL_ID,
         "model_revision": settings.MODEL_REVISION,
         "pool": inputs.pool,
@@ -98,14 +121,24 @@ def finalize(
     return metrics
 
 
+def folder_prefix(record: dict) -> str:
+    """Return the folder of one run's results: a photo run names its own."""
+    if "folder" in record:
+        return f"{record['folder']}/"
+    return variant_prefix(
+        record["landuse"], record.get("round", settings.DEFAULT_ROUND)
+    )
+
+
 def variant_prefix(landuse: str, labelling_round: str = settings.DEFAULT_ROUND) -> str:
     """Return the folder of one land-use pool in the results dataset.
 
-    Pools from the default round keep their folder name; others carry the round.
+    Pools of the default round keep the plain name; other rounds add a short suffix.
     """
     if labelling_round == settings.DEFAULT_ROUND:
         return f"{VARIANT_FOLDER}{landuse}/"
-    return f"{VARIANT_FOLDER}{landuse}-{labelling_round}/"
+    suffix = ROUND_FOLDERS.get(labelling_round, labelling_round)
+    return f"{VARIANT_FOLDER}{landuse}-{suffix}/"
 
 
 def operations(
@@ -123,13 +156,18 @@ def operations(
 
 
 def legacy_deletions(paths: Iterable[str]) -> list[CommitOperationDelete]:
-    """Return deletions of the root files that the pool folders replace."""
-    legacy = [
-        path
-        for path in sorted(paths)
-        if path not in KEPT_AT_ROOT and not path.startswith(VARIANT_FOLDER)
-    ]
+    """Return deletions of superseded root files and of retired folders."""
+    legacy = [path for path in sorted(paths) if _is_legacy(path)]
     return [CommitOperationDelete(path) for path in legacy]
+
+
+def _is_legacy(path: str) -> bool:
+    """Return True for a retired folder's file, or a root file a folder replaces."""
+    if path.startswith(RETIRED_FOLDERS):
+        return True
+    if path in KEPT_AT_ROOT:
+        return False
+    return not path.startswith((VARIANT_FOLDER, PHOTO_FOLDER))
 
 
 def comparison_operations(readme: str) -> list[CommitOperationAdd]:

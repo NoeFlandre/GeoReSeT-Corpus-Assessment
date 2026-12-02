@@ -1,0 +1,86 @@
+"""The photo card, a run's folder names, and a root cleanup that keeps photo folders."""
+
+from georeset_corpus_assessment.card import render_photo_card, takeaway
+from georeset_corpus_assessment.legend import Legend
+from georeset_corpus_assessment.publish import folder_prefix, legacy_deletions
+from georeset_corpus_assessment.scoring import score_prefixes, summarize
+from support import make_results
+
+
+def test_photo_card_names_the_captioner_and_the_source(legend: Legend) -> None:
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(1, 3))
+    text = render_photo_card(
+        metrics,
+        summarize(rows),
+        pool=10,
+        captioner="gemma",
+        source_revision="2d89d7c40c3f",
+    )
+    assert "photo captions written by Gemma 4 E4B-it" in text
+    assert "single EUNIS class of the map's pixel" in text
+    assert "revision `2d89d7c`" in text
+    assert "Scores on the first 1 photos are in `metrics.parquet`." in text
+
+
+def test_photo_card_for_lfm_names_lfm(legend: Legend) -> None:
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(3,))
+    text = render_photo_card(
+        metrics, summarize(rows), pool=10, captioner="lfm", source_revision="abc"
+    )
+    assert "photo captions written by LFM3-VL-2B" in text
+
+
+def test_takeaway_speaks_of_the_unit(legend: Legend) -> None:
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(3,))
+    summary = summarize(rows)
+    assert "per photo" in takeaway(metrics, summary, "photo")
+    assert "per sentence" in takeaway(metrics, summary)
+
+
+def test_folder_prefix_uses_the_photo_folder_or_the_landuse_folder() -> None:
+    assert folder_prefix({"folder": "photos-lfm"}) == "photos-lfm/"
+    assert folder_prefix({"landuse": "yes"}) == "landuse-yes/"
+    assert folder_prefix({"landuse": "yes", "round": "gemma4-e4b-p2fb4856"}) == (
+        "landuse-yes-gemma/"
+    )
+
+
+def test_legacy_cleanup_keeps_the_photo_and_landuse_folders() -> None:
+    paths = [
+        "README.md",
+        "photos-gemma/README.md",
+        "landuse-yes/README.md",
+        "old.parquet",
+    ]
+    deleted = [operation.path_in_repo for operation in legacy_deletions(paths)]
+    assert deleted == ["old.parquet"]
+
+
+def test_legacy_cleanup_removes_the_retired_gemma_folder() -> None:
+    paths = [
+        "landuse-yes-gemma4-e4b-p2fb4856/data/a.parquet",
+        "landuse-yes-gemma/metrics.parquet",
+    ]
+    deleted = [operation.path_in_repo for operation in legacy_deletions(paths)]
+    assert deleted == ["landuse-yes-gemma4-e4b-p2fb4856/data/a.parquet"]
+
+
+def test_card_of_a_photo_run_is_the_photo_card(legend: Legend) -> None:
+    from georeset_corpus_assessment.publish import CardInputs, _card  # noqa: PLC0415
+
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(3,))
+    inputs = CardInputs(
+        legend,
+        [],
+        10,
+        landuse="photos",
+        unit="photo",
+        captioner="lfm",
+        source_revision="abc1234",
+    )
+    text = _card(metrics, summarize(rows), inputs)
+    assert "photo captions written by LFM3-VL-2B" in text

@@ -64,7 +64,8 @@ class WorkerJob:
 def process(job: WorkerJob, items: list[int], created_at: str) -> None:
     """Answer the sentences of several items in one engine call."""
     batches = [item_rows(job.order, index, job.item_size) for index in items]
-    generations = job.engine.generate(build_prompts(pl.concat(batches), job.legend))
+    prompts = build_prompts(pl.concat(batches), job.legend, job.config.task)
+    generations = job.engine.generate(prompts)
     offset = 0
     for index, batch in zip(items, batches, strict=True):
         answers = generations[offset : offset + batch.height]
