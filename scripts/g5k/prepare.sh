@@ -46,7 +46,7 @@ fi
 # 2. Pool, sentence order and legend of the round, under this root.
 ROUND="${ROUND:-$(setting DEFAULT_ROUND)}"
 if [ ! -s "$ROOT/pool.parquet" ]; then
-  georeset prepare --root "$ROOT" --round "$ROUND"
+  georeset-assess prepare --root "$ROOT" --round "$ROUND"
   rm -f "$ROOT/eunis_legend_detailed.csv"
 fi
 [ "${1:-}" = llm ] || { echo "prepared: env $ENV_PRINT, pool of round $ROUND, order"; exit 0; }
