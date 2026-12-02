@@ -132,11 +132,17 @@ class VllmEncoder:  # pragma: no cover
         )
 
     def __call__(self, texts: Sequence[str]) -> np.ndarray:
-        """Return the L2-normalised vector of each text, with the corpus's prompt."""
+        """Return the L2-normalised vector of each text, with the corpus's prompt.
+
+        The texts are tokenised and cut to the token limit as sentence-transformers
+        does, then given to vLLM as token ids.
+        """
+        tokenizer = self._llm.get_tokenizer()
+        ids = tokenizer(
+            [PROMPT + text for text in texts], truncation=True, max_length=MAX_TOKENS
+        )["input_ids"]
         outputs = self._llm.embed(
-            [PROMPT + text for text in texts],
-            truncate_prompt_tokens=MAX_TOKENS,
-            use_tqdm=False,
+            [{"prompt_token_ids": row} for row in ids], use_tqdm=False
         )
         matrix = np.asarray([o.outputs.embedding for o in outputs], dtype=np.float32)
         return matrix / np.linalg.norm(matrix, axis=1, keepdims=True)
