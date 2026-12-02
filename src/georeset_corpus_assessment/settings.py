@@ -19,6 +19,11 @@ DEFAULT_ROUND = "lfm25-dspark-p2fb4856"
 # The pool is either the sentences labelled land use (`yes`) or the others (`no`).
 LANDUSE_CHOICES = ("yes", "no")
 RESULTS_DATASET = "NoeFlandre/GeoReSeT-Corpus-Assessment"
+PHOTO_DATASET = "NoeFlandre/GeoReSeT-geotagged-photos"
+# Last commit before the shard renumber of 2026-12-02 ("Update the dataset card").
+# The photo tables were fetched by their pre-renumber names; read and cite this
+# revision so later renames and deletes on `main` cannot change the inputs.
+PHOTO_DATASET_REVISION = "67fb36de102a1f0c49e1a011dafeb5fde3a30795"
 
 
 MODEL_ID = "Qwen/Qwen3.5-9B"

@@ -193,3 +193,17 @@ def test_gold_codes_of_reads_the_raster_under_each_photo(tmp_path: Path) -> None
     kept = gold_codes_of(photos, path)
     assert kept["photo_id"].to_list() == ["1", "2"]
     assert kept["code"].to_list() == [4001, 4002]
+
+
+def test_captions_of_keeps_one_row_per_photo(tmp_path: Path) -> None:
+    rows = {
+        "platform": ["flickr"],
+        "photo_id": ["1"],
+        "caption": ["x"],
+        "finish_reason": ["stop"],
+    }
+    for shard in ("00007", "00012"):
+        pl.DataFrame(rows).write_parquet(
+            tmp_path / f"captions__gemma-4-E4B-it__flickr__shard-{shard}.parquet"
+        )
+    assert captions_of(tmp_path, "gemma")["photo_id"].to_list() == ["1"]
