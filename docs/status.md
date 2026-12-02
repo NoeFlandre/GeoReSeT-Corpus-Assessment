@@ -2,7 +2,7 @@
 
 Where the work stands and what is next. Read this first when you pick the project up. Last update: 2026-12-02.
 
-This repository is one of three in [GeoReSeT](../README.md). The data flow between them is in the corpus README. Every open item is a GitHub issue labelled `pending`.
+This repository is one of three in GeoReSeT. The data flow between them is in the corpus README. Every open item is a GitHub issue labelled `pending`.
 
 ## Ground rules
 
