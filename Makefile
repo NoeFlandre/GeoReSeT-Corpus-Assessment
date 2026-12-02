@@ -7,11 +7,9 @@ format:
 	uv run ruff format
 	uv run ruff check --fix
 
-lint:
+lint: dead-code duplicates
 	uv run ruff format --check
 	uv run ruff check
-	uv run pylint --disable=all --enable=duplicate-code src tests scripts
-	uv run vulture
 
 typecheck:
 	uv run ty check
@@ -20,7 +18,7 @@ dead-code:
 	uv run vulture
 
 duplicates:
-	uv run pylint --disable=all --enable=duplicate-code src tests scripts
+	uv run pylint --disable=all --enable=duplicate-code src tests tools
 
 test:
 	uv run coverage run -m pytest
@@ -28,7 +26,7 @@ test:
 	uv run coverage json -o coverage.json
 
 crap: test
-	uv run python scripts/check_crap.py coverage.json
+	uv run python -m tools.crap coverage.json 6
 
 docs:
 	uv run mkdocs build --strict
@@ -36,4 +34,4 @@ docs:
 mutate:
 	uv run mutmut run
 
-check: lint typecheck test crap docs
+check: lint typecheck crap docs

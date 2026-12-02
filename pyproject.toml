@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Noé Flandre" }]
-requires-python = ">=3.12,<3.15"
+requires-python = ">=3.13,<3.15"
 dependencies = [
     "h3>=4.5.0",
     "huggingface-hub>=2.4.0",
@@ -48,8 +48,8 @@ dev = [
 
 [tool.ruff]
 line-length = 88
-target-version = "py312"
-src = ["src", "tests", "scripts"]
+target-version = "py313"
+src = ["src", "tests", "."]
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -67,20 +67,19 @@ max-complexity = 5
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "PLR2004", "S101"]
-"scripts/**" = ["T201"]
 "src/georeset_corpus_assessment/card.py" = ["E501"]
 "src/georeset_corpus_assessment/comparison.py" = ["E501"]
 
 # --- Type checking ----------------------------------------------------------
 
 [tool.ty.environment]
-python-version = "3.12"
-extra-paths = ["scripts", "tests"]
+python-version = "3.13"
+extra-paths = ["tests"]
 
 # --- Dead code (YAGNI) ------------------------------------------------------
 
 [tool.vulture]
-paths = ["src", "tests", "scripts"]
+paths = ["src", "tests", "tools"]
 min_confidence = 60
 
 # --- Duplicate code (DRY) ---------------------------------------------------
@@ -96,10 +95,10 @@ ignore-signatures = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["scripts"]
+pythonpath = ["."]
 
 [tool.coverage.run]
-source = ["src", "scripts"]
+source = ["src", "tools"]
 branch = true
 
 [tool.coverage.report]
@@ -113,4 +112,4 @@ exclude_also = ['if __name__ == "__main__":']
 [tool.mutmut]
 source_paths = ["src/"]
 pytest_add_cli_args_test_selection = ["tests/"]
-also_copy = ["scripts/"]
+also_copy = ["tools/"]
