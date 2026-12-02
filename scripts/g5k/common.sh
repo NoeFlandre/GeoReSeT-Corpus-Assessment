@@ -16,6 +16,6 @@ unpack_env() {
 }
 
 # Run the package from the deployed code, with the unpacked environment's libraries.
-georeset() {
+georeset-assess() {
   PYTHONPATH="$HOME/gr-eval/code/src" "$VENV/bin/python" -m georeset_corpus_assessment.cli "$@"
 }

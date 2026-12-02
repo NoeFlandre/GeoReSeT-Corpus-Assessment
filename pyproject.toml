@@ -1,8 +1,11 @@
 [project]
 name = "georeset-corpus-assessment"
 version = "0.1.0"
-description = "Corpus assessment tooling for the GeoReSeT project"
+description = "EUNIS habitat evaluation of the GeoReSeT corpus with an LLM."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Noé Flandre" }]
 requires-python = ">=3.12,<3.15"
 dependencies = [
     "h3>=4.5.0",
@@ -19,7 +22,7 @@ gpu = ["vllm==0.34.0 ; sys_platform == 'linux'"]
 labelling = ["pyproj>=3.6", "rasterio>=1.4", "shapely>=2.0"]
 
 [project.scripts]
-georeset = "georeset_corpus_assessment.cli:main"
+georeset-assess = "georeset_corpus_assessment.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.11.16,<0.12.0"]

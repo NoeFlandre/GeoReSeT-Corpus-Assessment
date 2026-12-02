@@ -7,7 +7,7 @@ on abaca too (`scripts/g5k/check.sh`).
 
 ## Pipeline
 
-1. **Pool** (`georeset prepare --round <round> --landuse yes|no`): English
+1. **Pool** (`georeset-assess prepare --round <round> --landuse yes|no`): English
    sentences (`translation = original`) that the labelling round marks `yes`
    (or `no`), linked to exactly one polygon with an EUNIS label
    (`polygons/eunis/`). Rounds: `lfm25-dspark-p2fb4856` (the default) and
@@ -17,20 +17,20 @@ on abaca too (`scripts/g5k/check.sh`).
 2. **Order** (`round_robin`): seeded round-robin across H3 cells. Every round
    takes one sentence per cell that still has sentences, so any prefix stays
    balanced. The run keeps the first 100,000 positions.
-3. **Answer** (`georeset work`): vLLM, greedy, repetition penalty 1.1, the chat
+3. **Answer** (`georeset-assess work`): vLLM, greedy, repetition penalty 1.1, the chat
    template's thinking mode off, up to 4,096 new tokens. Prompt `zero-shot-v2`:
    the habitats of the area around the place, one line per class with its full
    EUNIS path, the unnamed map classes described, `NODATA` left out. The answer
    is the last `FINAL:` after any `</think>`.
-4. **Score** (`georeset finalize`): micro and macro F1 at levels 1, 2 and 3 on
+4. **Score** (`georeset-assess finalize`): micro and macro F1 at levels 1, 2 and 3 on
    the first 1,000, 10,000 and 100,000 positions, against an always-most-frequent
    baseline. A parent class is positive when any of its children is positive.
    The record in `summary.json` names the model and its revision.
-5. **Publish** (`georeset publish`): one Hub folder per pool. The default round
+5. **Publish** (`georeset-assess publish`): one Hub folder per pool. The default round
    uses `landuse-yes/` and `landuse-no/`; another round uses
    `landuse-yes-<round>/`. Each folder has `data/`, `metrics.parquet`,
    `summary.json`, the maps, the experiments that ran and the card.
-   `georeset publish-comparison --roots <lfm-yes> <lfm-no> [<other-yes>]` adds
+   `georeset-assess publish-comparison --roots <lfm-yes> <lfm-no> [<other-yes>]` adds
    the root README, the side-by-side comparison, in the same commit, and removes
    the files the earlier single-pool layout had at the root.
 ## Land-use comparison

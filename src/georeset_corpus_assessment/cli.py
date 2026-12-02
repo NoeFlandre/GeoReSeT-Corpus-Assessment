@@ -135,7 +135,7 @@ def _add_photo_commands(  # pragma: no cover
 
 
 def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
-    parser = argparse.ArgumentParser(prog="georeset")
+    parser = argparse.ArgumentParser(prog="georeset-assess")
     commands = parser.add_subparsers(required=True)
 
     worldcover_cmd = commands.add_parser("prepare-worldcover", help="WorldCover pool")

@@ -39,7 +39,7 @@ VENV="$W/venv"
 
 STARTED=$SECONDS
 status=0
-georeset control --root "$ROOT" --hours 5.5 || status=$?
+georeset-assess control --root "$ROOT" --hours 5.5 || status=$?
 if [ "$status" -ne 0 ] && [ $((SECONDS - STARTED)) -lt 300 ]; then
   echo $(( $(cat "$STRIKES_FILE" 2>/dev/null || echo 0) + 1 )) > "$STRIKES_FILE"
 else
