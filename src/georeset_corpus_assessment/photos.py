@@ -97,17 +97,43 @@ def gold_codes_of(photos: pl.DataFrame, raster_path: Path) -> pl.DataFrame:
 
 def eligible_pool(photos: pl.DataFrame) -> pl.DataFrame:
     """Return the id, H3 cell, unit id and gold of each eligible photo, without text."""
+    return keyed_photos(photos.with_columns(pl.concat_list([pl.col("code")]))).select(
+        "id", "cell", "polygon_id", "gold_codes", "region", "lat", "lon"
+    )
+
+
+def keyed_photos(photos: pl.DataFrame) -> pl.DataFrame:
+    """Return each photo's id, H3 cell, unit id, region and point (gold if given)."""
     keyed = add_cells(photos).with_columns(
         unit=pl.concat_str([pl.col("platform"), pl.col("photo_id")], separator="/")
     )
+    gold = [pl.col("code").alias("gold_codes")] if "code" in photos.columns else []
     return keyed.select(
         pl.col("unit").alias("id"),
         pl.col("cell"),
         pl.col("unit").alias("polygon_id"),
-        pl.concat_list([pl.col("code")]).alias("gold_codes"),
+        *gold,
         pl.col("platform").alias("region"),
         pl.col("lat"),
         pl.col("lon"),
+    )
+
+
+def labelled_head(
+    head: pl.DataFrame, codes: list[int | None], limit: int
+) -> pl.DataFrame:
+    """Keep the ordered photos that have a code, the first ``limit``, as gold.
+
+    Positions are renumbered from 0 so the work items stay contiguous blocks.
+    """
+    return (
+        head.with_columns(pl.Series("code", codes, dtype=pl.Int64))
+        .filter(pl.col("code").is_not_null())
+        .head(limit)
+        .with_columns(pl.concat_list([pl.col("code")]).alias("gold_codes"))
+        .drop("code", "position")
+        .with_row_index("position")
+        .with_columns(pl.col("position").cast(pl.Int64))
     )
 
 

@@ -170,7 +170,10 @@ def label_polygons(
 
 
 def point_codes(
-    lons: Sequence[float], lats: Sequence[float], raster_path: Path
+    lons: Sequence[float],
+    lats: Sequence[float],
+    raster_path: Path | str,
+    nodata: int = NODATA,
 ) -> list[int | None]:
     """Return the raster code under each WGS84 point, None outside or on nodata."""
     import rasterio  # noqa: PLC0415
@@ -178,22 +181,31 @@ def point_codes(
 
     with rasterio.open(raster_path) as src:
         xs, ys = transform(WGS84, src.crs, list(lons), list(lats))
-        return _band_codes(src, xs, ys)
+        return _band_codes(src, xs, ys, nodata)
 
 
 def _band_codes(
-    src: DatasetReader, xs: Sequence[float], ys: Sequence[float]
+    src: DatasetReader, xs: Sequence[float], ys: Sequence[float], nodata: int
 ) -> list[int | None]:
-    """Return the band value under each projected point, None where there is none."""
-    from rasterio.transform import rowcol  # noqa: PLC0415
+    """Return the band value under each projected point, None where there is none.
 
+    Each point reads only the block under it, so a worldwide raster read over HTTP
+    is never loaded whole.
+    """
     xs_arr, ys_arr = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
-    inside = np.array(
-        [_inside(x, y, src.bounds) for x, y in zip(xs_arr, ys_arr, strict=True)],
-        dtype=bool,
-    )
-    values = np.full(len(xs_arr), NODATA, dtype=np.int64)
+    inside = _inside_mask(xs_arr, ys_arr, src.bounds)
+    values = np.full(len(xs_arr), nodata, dtype=np.int64)
     if inside.any():
-        rows, cols = rowcol(src.transform, xs_arr[inside], ys_arr[inside])
-        values[inside] = src.read(1)[np.asarray(rows), np.asarray(cols)]
-    return [None if value == NODATA else int(value) for value in values]
+        points = zip(xs_arr[inside], ys_arr[inside], strict=True)
+        values[inside] = [int(value[0]) for value in src.sample(points, indexes=1)]
+    return _codes(values, nodata)
+
+
+def _inside_mask(xs: np.ndarray, ys: np.ndarray, bounds: BoundingBox) -> np.ndarray:
+    return np.array(
+        [_inside(x, y, bounds) for x, y in zip(xs, ys, strict=True)], dtype=bool
+    )
+
+
+def _codes(values: np.ndarray, nodata: int) -> list[int | None]:
+    return [None if value == nodata else int(value) for value in values]

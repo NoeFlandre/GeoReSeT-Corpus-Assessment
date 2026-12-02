@@ -4,6 +4,7 @@
 - ``work``: answer queued items on one GPU (worker job).
 - ``control``: run the controller loop until every item is done (CPU job).
 - ``knn-vectors``: keep the corpus embeddings of the pool sentences (CPU job).
+- ``knn-embed``: embed the pool sentences the corpus has no vector for (GPU job).
 - ``knn``: experiment 2, split by region, search neighbours on one GPU, vote and score.
 - ``knn-places``: experiment 3, the same per place (all its sentences pooled).
 - ``fetch``: download a pool's published answers, to rebuild its card from them.
@@ -42,6 +43,7 @@ from georeset_corpus_assessment.knn import (
     choose_test_area,
     fill_by_text,
     run_knn,
+    vectors_by_key,
     with_parent,
 )
 from georeset_corpus_assessment.legend import Legend, load_legend
@@ -51,6 +53,8 @@ from georeset_corpus_assessment.photos import (
     eligible_pool,
     for_captioner,
     gold_codes_of,
+    keyed_photos,
+    labelled_head,
     paired_photos,
     sampled_order,
     stored_index,
@@ -83,6 +87,7 @@ from georeset_corpus_assessment.search import GpuNearest
 from georeset_corpus_assessment.worker import Limits, WorkerJob, claim_count, work
 from georeset_corpus_assessment.worldcover import (
     ROUND_SHORT,
+    label_points,
     label_wkb,
     tile_corner,
     tile_keys,
@@ -123,6 +128,16 @@ def _add_photo_commands(  # pragma: no cover
     photos_cmd.add_argument("--out", type=Path, required=True)
     photos_cmd.set_defaults(handler=_prepare_photos)
 
+    wc_photos_cmd = commands.add_parser(
+        "prepare-photos-worldcover", help="Build the WorldCover photo pool and order"
+    )
+    wc_photos_cmd.add_argument("--compact", type=Path, required=True)
+    wc_photos_cmd.add_argument("--index", type=Path, required=True)
+    wc_photos_cmd.add_argument("--out", type=Path, required=True)
+    wc_photos_cmd.add_argument("--workers", type=int, default=16)
+    wc_photos_cmd.add_argument("--oversample", type=int, default=130_000)
+    wc_photos_cmd.set_defaults(handler=_prepare_photos_worldcover)
+
     photo_root_cmd = commands.add_parser(
         "photo-root", help="Set up one captioner's run"
     )
@@ -131,9 +146,37 @@ def _add_photo_commands(  # pragma: no cover
     photo_root_cmd.add_argument(
         "--captioner", choices=sorted(CAPTIONERS), required=True
     )
-    photo_root_cmd.add_argument("--legend", type=Path, required=True)
+    photo_root_cmd.add_argument("--legend", type=Path)
+    photo_root_cmd.add_argument(
+        "--task", choices=("eunis", "worldcover"), default="eunis"
+    )
     photo_root_cmd.add_argument("--revision", default=settings.PHOTO_DATASET_REVISION)
     photo_root_cmd.set_defaults(handler=_photo_root)
+
+
+def _add_knn_commands(  # pragma: no cover
+    commands: argparse._SubParsersAction,
+) -> None:
+    vectors_cmd = commands.add_parser("knn-vectors", help="Keep the pool's vectors")
+    vectors_cmd.add_argument("--root", type=Path, required=True)
+    vectors_cmd.set_defaults(handler=_knn_vectors)
+
+    embed_cmd = commands.add_parser(
+        "knn-embed", help="Embed the pool sentences with no stored vector (GPU)"
+    )
+    embed_cmd.add_argument("--root", type=Path, required=True)
+    embed_cmd.add_argument("--model-dir", type=Path, required=True)
+    embed_cmd.set_defaults(handler=_knn_embed)
+
+    knn_cmd = commands.add_parser("knn", help="Run the KNN evaluation on one GPU")
+    knn_cmd.add_argument("--root", type=Path, required=True)
+    knn_cmd.set_defaults(handler=_knn)
+
+    places_cmd = commands.add_parser(
+        "knn-places", help="Run the per-place KNN on one GPU"
+    )
+    places_cmd.add_argument("--root", type=Path, required=True)
+    places_cmd.set_defaults(handler=_knn_places)
 
 
 def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
@@ -179,19 +222,7 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     control_cmd.add_argument("--hours", type=float, required=True)
     control_cmd.set_defaults(handler=_control)
 
-    vectors_cmd = commands.add_parser("knn-vectors", help="Keep the pool's vectors")
-    vectors_cmd.add_argument("--root", type=Path, required=True)
-    vectors_cmd.set_defaults(handler=_knn_vectors)
-
-    knn_cmd = commands.add_parser("knn", help="Run the KNN evaluation on one GPU")
-    knn_cmd.add_argument("--root", type=Path, required=True)
-    knn_cmd.set_defaults(handler=_knn)
-
-    places_cmd = commands.add_parser(
-        "knn-places", help="Run the per-place KNN on one GPU"
-    )
-    places_cmd.add_argument("--root", type=Path, required=True)
-    places_cmd.set_defaults(handler=_knn_places)
+    _add_knn_commands(commands)
 
     fetch_cmd = commands.add_parser("fetch", help="Download the published results")
     fetch_cmd.add_argument("--root", type=Path, required=True)
@@ -216,11 +247,11 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     return parser
 
 
-def _source_files(prefix: str) -> list[str]:  # pragma: no cover
+def _source_files(
+    prefix: str, revision: str = settings.SOURCE_DATASET_REVISION
+) -> list[str]:  # pragma: no cover
     files = HfApi().list_repo_files(
-        settings.SOURCE_DATASET,
-        repo_type="dataset",
-        revision=settings.SOURCE_DATASET_REVISION,
+        settings.SOURCE_DATASET, repo_type="dataset", revision=revision
     )
     return [
         name for name in files if name.startswith(prefix) and name.endswith(".parquet")
@@ -228,14 +259,16 @@ def _source_files(prefix: str) -> list[str]:  # pragma: no cover
 
 
 def _read_source(
-    names: list[str], columns: list[str]
+    names: list[str],
+    columns: list[str],
+    revision: str = settings.SOURCE_DATASET_REVISION,
 ) -> pl.DataFrame:  # pragma: no cover
     paths = [
         hf_hub_download(
             settings.SOURCE_DATASET,
             filename=name,
             repo_type="dataset",
-            revision=settings.SOURCE_DATASET_REVISION,
+            revision=revision,
         )
         for name in names
     ]
@@ -266,12 +299,7 @@ def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
     head = round_robin(pool, settings.SEED).head(args.oversample)
     shapes = _read_source(_source_files("polygons/shapes/"), ["polygon_id", "geometry"])
     head = head.join(shapes, on="polygon_id", how="inner").sort("position")
-    args.root.mkdir(parents=True, exist_ok=True)
-    raster = args.root / "worldcover.vrt"
-    raster.write_text(
-        vrt([(*tile_corner(key), tile_url(key)) for key in tile_keys()]),
-        encoding="utf-8",
-    )
+    raster = _write_worldcover_vrt(args.root)
     labels = label_wkb(head["geometry"].to_list(), raster, args.workers)
     order = with_worldcover_gold(head.drop("geometry"), labels, settings.LIMIT)
     order.write_parquet(args.root / "order.parquet")
@@ -319,6 +347,41 @@ def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
     print(f"pool {pool.height:,} sentences, order {order.height:,} rows")  # noqa: T201
 
 
+def _write_worldcover_vrt(folder: Path) -> Path:  # pragma: no cover
+    """Write the VRT over ESA's public WorldCover tiles into ``folder``."""
+    folder.mkdir(parents=True, exist_ok=True)
+    raster = folder / "worldcover.vrt"
+    raster.write_text(
+        vrt([(*tile_corner(key), tile_url(key)) for key in tile_keys()]),
+        encoding="utf-8",
+    )
+    return raster
+
+
+def _prepare_photos_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
+    photos = paired_photos(
+        stored_index(args.index),
+        captions_of(args.compact, "gemma"),
+        captions_of(args.compact, "lfm"),
+    )
+    head = round_robin(keyed_photos(photos), settings.SEED).head(args.oversample)
+    raster = _write_worldcover_vrt(args.out)
+    codes = label_points(
+        head["lon"].to_list(), head["lat"].to_list(), raster, args.workers
+    )
+    labelled = labelled_head(head, codes, len(codes))
+    pool = labelled.select(
+        "id", "cell", "polygon_id", "gold_codes", "region", "lat", "lon"
+    )
+    order = labelled.head(settings.LIMIT).join(texts_of(photos), on="id", how="left")
+    pool.write_parquet(args.out / "pool.parquet")
+    order.write_parquet(args.out / "order.parquet")
+    sizes = (
+        f"paired {photos.height:,}, labelled {pool.height:,}, order {order.height:,}"
+    )
+    print(sizes)  # noqa: T201
+
+
 def _prepare_photos(args: argparse.Namespace) -> None:  # pragma: no cover
     compact = args.compact
     photos = paired_photos(
@@ -342,12 +405,18 @@ def _photo_root(args: argparse.Namespace) -> None:  # pragma: no cover
     pl.read_parquet(args.prepared / "pool.parquet").write_parquet(
         args.root / "pool.parquet"
     )
-    shutil.copyfile(args.legend, args.root / "legend.parquet")
+    folder = f"photos-{args.captioner}"
+    if args.task == "worldcover":
+        worldcover_legend().write_parquet(args.root / "legend.parquet")
+        folder = f"worldcover-{folder}"
+    else:
+        shutil.copyfile(args.legend, args.root / "legend.parquet")
     record = {
         "landuse": "photos",
         "unit": "photo",
         "captioner": args.captioner,
-        "folder": f"photos-{args.captioner}",
+        "task": args.task,
+        "folder": folder,
         "source_revision": args.revision,
     }
     (args.root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
@@ -430,12 +499,41 @@ def _write_atomic(path: Path, text: str) -> None:  # pragma: no cover
 
 def _knn_vectors(args: argparse.Namespace) -> None:  # pragma: no cover
     pool = pl.read_parquet(args.root / "pool.parquet", columns=["id", "text"])
-    wanted = pool["id"].implode()
+    decisions = settings.LABELLING_ROUNDS[_round(args.root)]
+    keys = _read_source([decisions], ["id", "text_sha256"]).filter(
+        pl.col("id").is_in(pool["id"].implode())
+    )
+    wanted = keys["text_sha256"].unique().implode()
+    revision = settings.EMBEDDINGS_REVISION
     kept = [
-        _read_source([name], ["id", "vector"]).filter(pl.col("id").is_in(wanted))
-        for name in _source_files("embeddings/")
+        _read_source([name], ["text_sha256", "vector"], revision).filter(
+            pl.col("text_sha256").is_in(wanted)
+        )
+        for name in _source_files("embeddings/", revision)
     ]
-    fill_by_text(pool, pl.concat(kept)).write_parquet(args.root / "vectors.parquet")
+    vectors = vectors_by_key(keys, pl.concat(kept))
+    fill_by_text(pool, vectors).write_parquet(args.root / "vectors.parquet")
+
+
+def _knn_embed(args: argparse.Namespace) -> None:  # pragma: no cover
+    from georeset_corpus_assessment.embedding import (  # noqa: PLC0415
+        VllmEncoder,
+        embed_missing,
+    )
+
+    pool = pl.read_parquet(args.root / "pool.parquet", columns=["id", "text"])
+    stored = args.root / "vectors.parquet"
+    vectors = (
+        pl.read_parquet(stored)
+        if stored.exists()
+        else pl.DataFrame(schema={"id": pl.String})
+    )
+    filled, record = embed_missing(pool, vectors, VllmEncoder(args.model_dir))
+    temporary = stored.with_suffix(".tmp.parquet")
+    filled.write_parquet(temporary)
+    temporary.replace(stored)
+    _write_atomic(args.root / "embedded.json", json.dumps(record, indent=1))
+    print(record)  # noqa: T201
 
 
 def _sets(root: Path, legend: Legend) -> Sets:  # pragma: no cover

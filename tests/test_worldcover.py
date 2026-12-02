@@ -126,3 +126,14 @@ def test_label_wkb_gives_the_same_labels_in_one_or_two_processes(
     two = label_wkb(wkbs, path, workers=2)
     assert [label.codes for label in one] == [(10,), (30,)]
     assert [label.codes for label in two] == [(10,), (30,)]
+
+
+def test_label_points_reads_the_class_under_each_point(tmp_path: Path) -> None:
+    from georeset_corpus_assessment.worldcover import label_points  # noqa: PLC0415
+
+    tile = write_tile(tmp_path / "a.tif", 45, 3)
+    path = tmp_path / "map.vrt"
+    path.write_text(vrt([(45, 3, str(tile))], tile_pixels=PIXELS))
+    lons, lats = [3.5, 5.5, -40.0], [46.0, 46.0, 46.0]
+    assert label_points(lons, lats, path, workers=1) == [10, 30, None]
+    assert label_points(lons, lats, path, workers=2) == [10, 30, None]

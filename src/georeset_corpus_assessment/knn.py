@@ -69,6 +69,13 @@ def split(pool: pl.DataFrame, order: pl.DataFrame, area: frozenset[str]) -> Spli
     return Split(train, test, outside.height - train.height)
 
 
+def vectors_by_key(keys: pl.DataFrame, stored: pl.DataFrame) -> pl.DataFrame:
+    """Return ``id`` and ``vector`` of each sentence whose text key has a vector."""
+    return keys.join(stored.unique("text_sha256"), on="text_sha256").select(
+        "id", "vector"
+    )
+
+
 def fill_by_text(texts: pl.DataFrame, vectors: pl.DataFrame) -> pl.DataFrame:
     """Give rows without a stored vector the vector of a row with the same text.
 

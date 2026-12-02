@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from georeset_corpus_assessment.labelling import Label, label_polygon
+from georeset_corpus_assessment.labelling import Label, label_polygon, point_codes
 from georeset_corpus_assessment.pool import GOLD_MIN_SHARE
 
 if TYPE_CHECKING:
@@ -151,7 +151,32 @@ def label_wkb(
         return _flatten(pool.map(_label_chunk, chunks))
 
 
-def _flatten(parts: Iterable[list[Label]]) -> list[Label]:
+def label_points(
+    lons: Sequence[float],
+    lats: Sequence[float],
+    raster_path: Path | str,
+    workers: int = 1,
+) -> list[int | None]:
+    """Return the class under each WGS84 point, in order, over ``workers`` processes."""
+    from concurrent.futures import ProcessPoolExecutor  # noqa: PLC0415
+
+    size = max(1, -(-len(lons) // workers))
+    chunks = [
+        (list(lons[i : i + size]), list(lats[i : i + size]), str(raster_path))
+        for i in range(0, len(lons), size)
+    ]
+    if workers == 1:
+        return _flatten(map(_point_chunk, chunks))
+    with ProcessPoolExecutor(workers) as pool:
+        return _flatten(pool.map(_point_chunk, chunks))
+
+
+def _point_chunk(chunk: tuple[list[float], list[float], str]) -> list[int | None]:
+    lons, lats, path = chunk
+    return point_codes(lons, lats, path, NODATA)
+
+
+def _flatten[T](parts: Iterable[list[T]]) -> list[T]:
     return [label for part in parts for label in part]
 
 
