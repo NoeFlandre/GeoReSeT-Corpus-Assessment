@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from matplotlib.collections import PolyCollection
     from matplotlib.figure import Figure
 
-LAND_FILE = "ne_110m_land.geojson"  # Natural Earth 5.1.2, public domain
+LAND_FILE = "assets/ne_110m_land.geojson"  # Natural Earth 5.1.2, public domain
 Ring = list[tuple[float, float]]
 MARGIN = 3.0
 

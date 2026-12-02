@@ -13,7 +13,7 @@ project requirements.
 | No dead code (YAGNI) | [Vulture](https://github.com/jendrikseipp/vulture) | Zero findings at 60% confidence |
 | No duplicated code (DRY) | Pylint `duplicate-code` | Zero duplicates of 4+ similar lines |
 | Test coverage | Coverage.py, branch coverage | 100% |
-| Function risk (CRAP) | `scripts/check_crap.py` | Every function CRAP < 6 |
+| Function risk (CRAP) | `tools/crap.py` (the same file in every GeoReSeT repository) | Every function CRAP < 6 |
 | Test strength | [mutmut](https://mutmut.readthedocs.io/) | Run and review surviving mutants |
 | Documentation builds | MkDocs Material | `mkdocs build --strict` passes |
 
@@ -31,12 +31,13 @@ statements covered.
 ## Commands
 
 ```bash
-make lint        # ruff format/check, ty, vulture, duplicate-code
+make lint        # ruff format/check, vulture, duplicate-code
+make typecheck   # ty
 make test        # pytest with coverage (fails under 100%)
 make crap        # CRAP gate, depends on test
 make docs        # strict MkDocs build
 make mutate      # mutation testing (slow, not part of make check)
-make check       # lint, test, crap, docs
+make check       # lint, typecheck, test, crap, docs
 ```
 
 ## Mutation testing
