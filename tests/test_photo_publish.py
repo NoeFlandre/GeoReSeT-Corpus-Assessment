@@ -42,7 +42,7 @@ def test_takeaway_speaks_of_the_unit(legend: Legend) -> None:
 
 def test_folder_prefix_uses_the_photo_folder_or_the_landuse_folder() -> None:
     assert folder_prefix({"folder": "photos-lfm"}) == "photos-lfm/"
-    assert folder_prefix({"landuse": "yes"}) == "landuse-yes/"
+    assert folder_prefix({"landuse": "yes"}) == "landuse-yes-lfm/"
     assert folder_prefix({"landuse": "yes", "round": "gemma4-e4b-p2fb4856"}) == (
         "landuse-yes-gemma/"
     )
@@ -52,20 +52,31 @@ def test_legacy_cleanup_keeps_the_photo_and_landuse_folders() -> None:
     paths = [
         "README.md",
         "photos-gemma/README.md",
-        "landuse-yes/README.md",
+        "landuse-yes-lfm/README.md",
         "old.parquet",
     ]
     deleted = [operation.path_in_repo for operation in legacy_deletions(paths)]
     assert deleted == ["old.parquet"]
 
 
-def test_legacy_cleanup_removes_the_retired_gemma_folder() -> None:
+def test_legacy_cleanup_removes_the_retired_folders_and_item_files() -> None:
     paths = [
-        "landuse-yes-gemma4-e4b-p2fb4856/data/a.parquet",
+        "landuse-yes-gemma4-e4b-p2fb4856/metrics.parquet",
         "landuse-yes-gemma/metrics.parquet",
+        "landuse-yes-gemma/data/item-00000.parquet",
+        "landuse-yes-gemma/predictions.parquet",
+        "landuse-yes/metrics.parquet",
+        "landuse-yes-lfm/metrics.parquet",
+        "landuse-no/README.md",
+        "landuse-no-lfm/README.md",
     ]
     deleted = [operation.path_in_repo for operation in legacy_deletions(paths)]
-    assert deleted == ["landuse-yes-gemma4-e4b-p2fb4856/data/a.parquet"]
+    assert deleted == [
+        "landuse-no/README.md",
+        "landuse-yes-gemma/data/item-00000.parquet",
+        "landuse-yes-gemma4-e4b-p2fb4856/metrics.parquet",
+        "landuse-yes/metrics.parquet",
+    ]
 
 
 def test_card_of_a_photo_run_is_the_photo_card(legend: Legend) -> None:

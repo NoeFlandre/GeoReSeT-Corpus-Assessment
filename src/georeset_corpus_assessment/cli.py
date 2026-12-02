@@ -6,9 +6,10 @@
 - ``knn-vectors``: keep the corpus embeddings of the pool sentences (CPU job).
 - ``knn``: experiment 2, split by region, search neighbours on one GPU, vote and score.
 - ``knn-places``: experiment 3, the same per place (all its sentences pooled).
-- ``fetch``: download the published LLM results, to rebuild the card from them.
+- ``fetch``: download a pool's published answers, to rebuild its card from them.
 - ``finalize``: score the results and write the dataset card.
-- ``publish``: push results, metrics and card to the Hub in one commit.
+- ``publish``: push the answers, metrics and card to the Hub in one commit.
+- ``publish-comparison``: push every pool and the root card, then tag the release.
 """
 
 from __future__ import annotations
@@ -67,6 +68,7 @@ from georeset_corpus_assessment.prepare import (
     select_part,
 )
 from georeset_corpus_assessment.publish import (
+    PREDICTIONS,
     CardInputs,
     comparison_operations,
     finalize,
@@ -207,6 +209,9 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
         "publish-comparison", help="Upload both pools and the comparison, one commit"
     )
     comparison_cmd.add_argument("--roots", type=Path, nargs="+", required=True)
+    comparison_cmd.add_argument(
+        "--tag", default="", help="Tag the published commit, for example v1.0"
+    )
     comparison_cmd.set_defaults(handler=_publish_comparison)
     return parser
 
@@ -476,13 +481,18 @@ def _knn_places(args: argparse.Namespace) -> None:  # pragma: no cover
 
 
 def _fetch(args: argparse.Namespace) -> None:  # pragma: no cover
+    # The published answers become the one result item that finalize reads.
+    path = f"{folder_prefix(_record(args.root))}{PREDICTIONS}"
     snapshot_download(
         settings.RESULTS_DATASET,
         repo_type="dataset",
-        allow_patterns=["data/*.parquet"],
+        allow_patterns=[path],
         local_dir=args.root / "published",
     )
-    (args.root / "published" / "data").rename(args.root / "results")
+    (args.root / "results").mkdir(exist_ok=True)
+    (args.root / "published" / path).rename(
+        args.root / "results" / "item-00000.parquet"
+    )
 
 
 def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
@@ -569,7 +579,6 @@ def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
     landuse, labelling_round = _landuse(args.root), _round(args.root)
     _commit(
         operations(
-            args.root / "results",
             args.root / "final",
             _experiment_folders(args.root),
             prefix=folder_prefix(_record(args.root)),
@@ -586,7 +595,6 @@ def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
         variant = _variant(root)
         variants[(variant.labelling_round, variant.landuse)] = variant
         uploads += operations(
-            root / "results",
             root / "final",
             _experiment_folders(root),
             prefix=variant_prefix(variant.landuse, variant.labelling_round),
@@ -604,10 +612,19 @@ def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
         variants[(default, "yes")], variants[(default, "no")], other
     )
     existing = HfApi().list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
-    _commit(
+    commit = _commit(
         [*uploads, *comparison_operations(readme), *legacy_deletions(existing)],
         "Publish the land-use pools, the labelling comparison and the comparison card",
     )
+    _tag(commit, args.tag)
+
+
+def _tag(commit: str, tag: str) -> None:  # pragma: no cover
+    """Tag the published commit, when a tag is given."""
+    if tag:
+        HfApi(token=_token()).create_tag(
+            settings.RESULTS_DATASET, tag=tag, revision=commit, repo_type="dataset"
+        )
 
 
 def _experiment_folders(root: Path) -> list[Path]:  # pragma: no cover
@@ -618,13 +635,15 @@ def _token() -> str:  # pragma: no cover
     return os.environ.get("HF_TOKEN") or (Path.home() / ".hf_token").read_text().strip()
 
 
-def _commit(commit_operations: list, message: str) -> None:  # pragma: no cover
-    HfApi(token=_token()).create_commit(
+def _commit(commit_operations: list, message: str) -> str:  # pragma: no cover
+    """Make one Hub commit and return its id."""
+    info = HfApi(token=_token()).create_commit(
         settings.RESULTS_DATASET,
         repo_type="dataset",
         operations=commit_operations,
         commit_message=message,
     )
+    return info.oid
 
 
 if __name__ == "__main__":

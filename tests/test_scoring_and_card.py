@@ -57,7 +57,7 @@ def test_card_explains_task_prompt_results_and_columns(legend: Legend) -> None:
     metrics = score_prefixes(rows, legend, prefixes=(1, 3))
     card = render(metrics, summarize(rows), legend, pool=10)
     assert card.startswith("---\n")
-    assert "config_name: predictions" in card
+    assert "configs:" not in card
     assert "Scores on the first 1 sentences are in `metrics.parquet`." in card
     assert "answers use the 3 most detailed classes" in card
     assert "1 level-3 classes (for example `MA211` Saltmarsh)" in card
@@ -95,7 +95,7 @@ def test_card_adds_the_knn_section_only_with_knn_results(legend: Legend) -> None
     assert "Experiment 2" not in plain
     assert "knn_predictions" not in plain
     card = render(metrics, summarize(rows), legend, pool=10, knn=knn_results())
-    assert "config_name: knn_predictions" in card
+    assert "knn/predictions.parquet" in card
     assert "## Experiment 2: nearest neighbours per sentence" in card
     assert "Experiment 3" not in card
     assert "1 of 5 hexagons" in card
@@ -123,9 +123,13 @@ def test_finalize_and_operations_publish_data_metrics_card_and_map(
     assert record["model"] == settings.MODEL_ID
     assert record["model_revision"] == settings.MODEL_REVISION
     assert [path.name for path in result_files(out_dir)] == ["item-00000.parquet"]
-    paths = [op.path_in_repo for op in operations(out_dir, final)]
+    assert (
+        pl.read_parquet(final / "predictions.parquet").height
+        == make_results(legend).height
+    )
+    paths = [op.path_in_repo for op in operations(final)]
     assert paths == [
-        "data/item-00000.parquet",
+        "predictions.parquet",
         "metrics.parquet",
         "README.md",
         "summary.json",
@@ -137,7 +141,7 @@ def test_card_adds_the_place_section_with_every_k_and_size_group(
     legend: Legend,
 ) -> None:
     card = full_card(legend)
-    assert "config_name: knn_places_predictions" in card
+    assert "configs:" not in card
     assert "## Experiment 3: nearest neighbours per place" in card
     assert "30 test places" in card
     assert "900 places" in card
@@ -164,7 +168,7 @@ def test_finalize_and_operations_publish_the_knn_files(
     finalize(out_dir, final, inputs, prefixes=(3,))
     assert (final / "assets" / "knn_split.png").stat().st_size > 0
     assert "Experiment 3" in (final / "README.md").read_text()
-    ops = operations(out_dir, final, [knn_dir, places_dir])
+    ops = operations(final, [knn_dir, places_dir])
     paths = [op.path_in_repo for op in ops]
     assert "knn/predictions.parquet" in paths
     assert "knn_places/metrics.parquet" in paths

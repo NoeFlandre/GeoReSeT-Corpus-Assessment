@@ -33,35 +33,12 @@ tags:
 - land-cover
 - openstreetmap
 - llm-evaluation
-configs:
-{configs}---
-"""
-
-BASE_CONFIGS = """- config_name: predictions
-  data_files: data/*.parquet
-  default: true
-- config_name: metrics
-  data_files: metrics.parquet
 """
 
 KEPT = {
     "yes": "marked as describing land use",
     "no": "marked as not describing land use",
 }
-
-KNN_CONFIGS = """- config_name: knn_predictions
-  data_files: knn/predictions.parquet
-- config_name: knn_neighbours
-  data_files: knn/neighbours.parquet
-- config_name: knn_metrics
-  data_files: knn/metrics.parquet
-"""
-
-PLACE_CONFIGS = """- config_name: knn_places_predictions
-  data_files: knn_places/predictions.parquet
-- config_name: knn_places_metrics
-  data_files: knn_places/metrics.parquet
-"""
 
 
 @dataclass(frozen=True)
@@ -337,9 +314,13 @@ Files: `knn_places/predictions.parquet` (classes per test place and k, with its 
 """
 
 
-def front_matter(configs: str) -> str:
-    """Return the YAML header of a card, listing its dataset configs."""
-    return META.format(configs=configs)
+def front_matter(configs: str = "") -> str:
+    """Return the YAML header of a card, with the dataset configs of the root card.
+
+    The Hub reads configs only from the root README, so folder cards list none.
+    """
+    listed = f"configs:\n{configs}" if configs else ""
+    return f"{META}{listed}---\n"
 
 
 PHOTO_DATASET = settings.PHOTO_DATASET
@@ -377,7 +358,7 @@ How well does a language model name the land cover a sentence describes, worldwi
 
 {results_section(top, summary)}
 """
-    return front_matter(BASE_CONFIGS) + body
+    return front_matter() + body
 
 
 def render_photo_card(
@@ -417,20 +398,15 @@ How much does a photo's caption tell about the habitat under the photo? A langua
 
 ## Files
 
-- `data/`: the model's answer for each photo, with the photo, its gold class and its caption.
+- `predictions.parquet`: the model's answer for each photo, with the photo, its gold class and its caption.
 - `metrics.parquet`: the scores at every prefix, and `summary.json`: the run's record.
 """
-    return front_matter(BASE_CONFIGS) + body
+    return front_matter() + body
 
 
 def experiment_sections(knn: KnnResults | None, places: PlaceResults | None) -> str:
     """Return the sections of the nearest-neighbour experiments that ran."""
     return (knn_section(knn) if knn else "") + (place_section(places) if places else "")
-
-
-def experiment_configs(knn: KnnResults | None, places: PlaceResults | None) -> str:
-    """Return the dataset configs of the nearest-neighbour experiments that ran."""
-    return (KNN_CONFIGS if knn else "") + (PLACE_CONFIGS if places else "")
 
 
 def render(  # noqa: PLR0913
@@ -511,7 +487,7 @@ The last `FINAL:` line is read. Names not in the list are dropped (kept in `inva
 {experiment_sections(knn, places)}
 ## Files
 
-- `data/item-NNNNN.parquet`: experiment 1, {settings.ITEM_SIZE} sentences per file, in sampling order.
+- `predictions.parquet`: experiment 1, one row per sentence, in sampling order.
 - `metrics.parquet`: experiment 1's scores, per sample size and level.
 - `assets/worldmap.png`: the map above.
 
@@ -525,5 +501,4 @@ The last `FINAL:` line is read. Names not in the list are dropped (kept in `inva
 
 Code: [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment).
 """
-    configs = experiment_configs(knn, places)
-    return front_matter(BASE_CONFIGS + configs) + body
+    return front_matter() + body

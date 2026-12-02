@@ -26,13 +26,15 @@ on abaca too (`scripts/g5k/check.sh`).
    the first 1,000, 10,000 and 100,000 positions, against an always-most-frequent
    baseline. A parent class is positive when any of its children is positive.
    The record in `summary.json` names the model and its revision.
-5. **Publish** (`georeset-assess publish`): one Hub folder per pool. The default round
-   uses `landuse-yes/` and `landuse-no/`; another round uses
-   `landuse-yes-<round>/`. Each folder has `data/`, `metrics.parquet`,
+5. **Publish** (`georeset-assess publish`): one Hub folder per pool, named after the
+   pool and the model that labelled it (`landuse-yes-lfm/`, `landuse-no-lfm/`,
+   `landuse-yes-gemma/`; photo and WorldCover runs name their own folder). Each
+   folder has `predictions.parquet` (one row per sentence), `metrics.parquet`,
    `summary.json`, the maps, the experiments that ran and the card.
-   `georeset-assess publish-comparison --roots <lfm-yes> <lfm-no> [<other-yes>]` adds
-   the root README, the side-by-side comparison, in the same commit, and removes
-   the files the earlier single-pool layout had at the root.
+   `georeset-assess publish-comparison --roots <lfm-yes> <lfm-no> [<other-yes>] [--tag vX.Y]`
+   adds the root README, the side-by-side comparison and its dataset configs (named
+   `<folder>-<experiment>`), in the same commit, removes files of earlier layouts,
+   and tags the commit when `--tag` is given.
 ## Land-use comparison
 
 The same run on the two pools of the default round, and on the yes pool of the

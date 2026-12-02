@@ -10,11 +10,9 @@ from georeset_corpus_assessment.publish import (
 
 
 def test_operations_put_every_upload_under_the_variant_folder(tmp_path: Path) -> None:
-    results = tmp_path / "results"
-    results.mkdir()
-    (results / "item-00000.parquet").write_bytes(b"x")
     out = tmp_path / "final"
     out.mkdir()
+    (out / "predictions.parquet").write_bytes(b"x")
     (out / "metrics.parquet").write_bytes(b"m")
     (out / "README.md").write_text("card", encoding="utf-8")
     knn = tmp_path / "knn"
@@ -22,14 +20,14 @@ def test_operations_put_every_upload_under_the_variant_folder(tmp_path: Path) ->
     (knn / "metrics.parquet").write_bytes(b"k")
 
     paths = sorted(
-        op.path_in_repo for op in operations(results, out, [knn], prefix="landuse-no/")
+        op.path_in_repo for op in operations(out, [knn], prefix="landuse-no-lfm/")
     )
 
     assert paths == [
-        "landuse-no/README.md",
-        "landuse-no/data/item-00000.parquet",
-        "landuse-no/knn/metrics.parquet",
-        "landuse-no/metrics.parquet",
+        "landuse-no-lfm/README.md",
+        "landuse-no-lfm/knn/metrics.parquet",
+        "landuse-no-lfm/metrics.parquet",
+        "landuse-no-lfm/predictions.parquet",
     ]
 
 
@@ -40,7 +38,7 @@ def test_legacy_deletions_clear_the_root_except_the_comparison_card() -> None:
         "metrics.parquet",
         "data/item-00000.parquet",
         "assets/worldmap.png",
-        "landuse-yes/README.md",
+        "landuse-yes-lfm/README.md",
     ]
 
     deleted = sorted(op.path_in_repo for op in legacy_deletions(paths))
