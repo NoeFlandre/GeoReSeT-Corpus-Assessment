@@ -9,6 +9,7 @@ This repository is one of three in GeoReSeT. The data flow between them is in th
 - **All compute runs on Grid'5000**, in the `abaca` queue. CPU jobs use `-p gpu_count=0`. Laptops and frontends are for editing code, deploying with `scripts/g5k/deploy.sh <login>`, and ssh only.
 - Checks run as a job: `scripts/g5k/check.sh` runs `make check` on the compute site. Formatting fixes run on a copy inside a job, and the files are copied back.
 - Hugging Face Hub: pace every read (one file per request, backoff on HTTP 429). Do not use `hf://` glob scans; they caused a request storm once.
+- `main` is the only long-lived branch. Work goes on a short-lived branch, merged to `main` and then deleted.
 - Commit and push only when the owner asks.
 
 ## Done
