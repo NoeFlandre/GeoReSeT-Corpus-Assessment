@@ -81,7 +81,6 @@ from georeset_corpus_assessment.publish import (
     folder_prefix,
     legacy_deletions,
     operations,
-    variant_prefix,
 )
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
@@ -705,6 +704,10 @@ def _variant(root: Path) -> Variant:  # pragma: no cover
         places=places,
         polygon_map=(root / "final" / POLYGON_MAP).exists(),
         labelling_round=record.get("labelling_round", settings.DEFAULT_ROUND),
+        folder=folder_prefix(_record(root)) if "folder" in _record(root) else "",
+        task=record.get("task", "eunis"),
+        unit=record.get("unit", "sentence"),
+        captioner=record.get("captioner", ""),
     )
 
 
@@ -730,33 +733,20 @@ def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
 
 
 def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
-    # Default-round yes and no pools are required; another round's yes pool is optional.
-    variants: dict[tuple[str, str], Variant] = {}
-    uploads = []
-    for root in args.roots:
-        variant = _variant(root)
-        variants[(variant.labelling_round, variant.landuse)] = variant
-        uploads += operations(
-            root / "final",
-            _experiment_folders(root),
-            prefix=variant_prefix(variant.landuse, variant.labelling_round),
+    # The root card lists the pools in the order given; the first one leads.
+    variants = [_variant(root) for root in args.roots]
+    uploads = [
+        op
+        for root, variant in zip(args.roots, variants, strict=True)
+        for op in operations(
+            root / "final", _experiment_folders(root), prefix=variant.prefix
         )
-    default = settings.DEFAULT_ROUND
-    other = next(
-        (
-            v
-            for (rnd, landuse), v in variants.items()
-            if rnd != default and landuse == "yes"
-        ),
-        None,
-    )
-    readme = render_comparison(
-        variants[(default, "yes")], variants[(default, "no")], other
-    )
+    ]
+    readme = render_comparison(variants)
     existing = HfApi().list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
     commit = _commit(
         [*uploads, *comparison_operations(readme), *legacy_deletions(existing)],
-        "Publish the land-use pools, the labelling comparison and the comparison card",
+        "Publish every pool and the root card",
     )
     _tag(commit, args.tag)
 

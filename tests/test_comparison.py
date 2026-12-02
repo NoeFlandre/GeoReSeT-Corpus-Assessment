@@ -44,7 +44,7 @@ def full_value(variant: Variant, column: str, level: int) -> float:
 def test_results_table_gives_micro_f1_and_baseline_per_pool(legend: Legend) -> None:
     yes = make_variant(legend, "yes", pool=10)
     no = make_variant(legend, "no", pool=20)
-    text = render_comparison(yes, no)
+    text = render_comparison([yes, no])
     cells = " | ".join(
         f"{full_value(yes, column, level):.3f}" for column, level in BASELINE_CELLS
     )
@@ -53,15 +53,15 @@ def test_results_table_gives_micro_f1_and_baseline_per_pool(legend: Legend) -> N
 
 def test_folders_table_lists_each_pool_with_its_size(legend: Legend) -> None:
     text = render_comparison(
-        make_variant(legend, "yes", 10), make_variant(legend, "no", 20)
+        [make_variant(legend, "yes", 10), make_variant(legend, "no", 20)]
     )
     yes_row = (
-        "| [`landuse-yes-lfm/`](landuse-yes-lfm/README.md) | describes land use "
-        "| 10 | LFM2.5-2.6B |"
+        "| [`landuse-yes-lfm/`](landuse-yes-lfm/README.md) "
+        "| EUNIS habitats, corpus sentences | describes land use | 10 | LFM2.5-2.6B |"
     )
     no_row = (
-        "| [`landuse-no-lfm/`](landuse-no-lfm/README.md) | does not "
-        "| 20 | LFM2.5-2.6B |"
+        "| [`landuse-no-lfm/`](landuse-no-lfm/README.md) "
+        "| EUNIS habitats, corpus sentences | does not | 20 | LFM2.5-2.6B |"
     )
     assert yes_row in text
     assert no_row in text
@@ -74,7 +74,7 @@ def test_gemma_pool_has_its_own_row_folder_and_configs(legend: Legend) -> None:
         places=None,
     )
     text = render_comparison(
-        make_variant(legend, "yes", 10), make_variant(legend, "no", 20), gemma
+        [make_variant(legend, "yes", 10), make_variant(legend, "no", 20), gemma]
     )
     assert "Gemma 4 E4B-it, describes land use |" in text
     assert "[`landuse-yes-gemma/`]" in text
@@ -86,7 +86,7 @@ def test_gemma_pool_has_its_own_row_folder_and_configs(legend: Legend) -> None:
 
 def test_default_yes_predictions_are_the_default_config(legend: Legend) -> None:
     text = render_comparison(
-        make_variant(legend, "yes", 10), make_variant(legend, "no", 20)
+        [make_variant(legend, "yes", 10), make_variant(legend, "no", 20)]
     )
     assert (
         "- config_name: landuse-yes-lfm-predictions\n"
@@ -97,7 +97,7 @@ def test_default_yes_predictions_are_the_default_config(legend: Legend) -> None:
 
 def test_pool_without_knn_lists_only_the_model_configs(legend: Legend) -> None:
     no = replace(make_variant(legend, "no", 20), knn=None, places=None)
-    text = render_comparison(make_variant(legend, "yes", 10), no)
+    text = render_comparison([make_variant(legend, "yes", 10), no])
     assert "- config_name: landuse-no-lfm-predictions\n" in text
     assert "landuse-no-lfm-knn-metrics" not in text
     assert "landuse-no-lfm-places-metrics" not in text
@@ -106,10 +106,36 @@ def test_pool_without_knn_lists_only_the_model_configs(legend: Legend) -> None:
 def test_maps_show_each_pool_its_places_and_its_regions(legend: Legend) -> None:
     yes = replace(make_variant(legend, "yes", 10), polygon_map=True)
     no = replace(make_variant(legend, "no", 20), knn=None, places=None)
-    text = render_comparison(yes, no)
+    text = render_comparison([yes, no])
     assert "(landuse-yes-lfm/assets/worldmap.png)" in text
     assert "(landuse-yes-lfm/assets/polygons.png)" in text
     assert "(landuse-yes-lfm/assets/knn_split.png)" in text
     assert "(landuse-no-lfm/assets/worldmap.png)" in text
     assert "landuse-no-lfm/assets/polygons.png" not in text
     assert "landuse-no-lfm/assets/knn_split.png" not in text
+
+
+def test_worldcover_and_photo_pools_get_their_own_sections(legend: Legend) -> None:
+    worldcover = replace(
+        make_variant(legend, "yes", 40),
+        knn=None,
+        places=None,
+        folder="worldcover-lfm/",
+        task="worldcover",
+    )
+    photos = replace(
+        make_variant(legend, "photos", 50),
+        knn=None,
+        places=None,
+        folder="photos-gemma/",
+        unit="photo",
+        captioner="gemma",
+    )
+    text = render_comparison([make_variant(legend, "yes", 10), worldcover, photos])
+    assert "### WorldCover land cover, corpus sentences" in text
+    assert "| Pool | Micro F1 | Macro F1 | Baseline, micro F1 |" in text
+    assert "### EUNIS habitats, photo captions" in text
+    assert "| Gemma 4 E4B-it captions |" in text
+    assert "- config_name: worldcover-lfm-predictions\n" in text
+    assert "(photos-gemma/assets/worldmap.png)" in text
+    assert text.count("default: true") == 1
