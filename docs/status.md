@@ -85,6 +85,53 @@ Next for each root once prepared:
 3. Add the WorldCover folders to the root card (`comparison.py`) and republish.
 4. Photos with WorldCover (pixel under each photo, `src.sample`) after the photo tables.
 
+## Remaining work, in order
+
+1. **WorldCover, corpus sentences** (jobs running at handoff): check
+   `~/gr-wc-gemma/logs/7114266.*` and `~/gr-wc-lfm/logs/7114314.*`. Each must print
+   `pool ..., labelled ..., order 100,000` and leave `order.parquet`, `pool.parquet`,
+   `legend.parquet` (WorldCover), `variant.json` (`task: worldcover`,
+   `folder: worldcover-<x>`) and `worldcover.vrt` in its root. If labelling over HTTP is
+   too slow, raise `--workers` or lower `--oversample`. Then run the LLM (step list above).
+2. **Photos, EUNIS**: when `~/gr-photos/compact/captions` holds every caption shard
+   (about 38,700; check `progress*.json` for failures and rerun
+   `~/gr-photos/code/fetch-job.sh` / `fetch-reverse.sh` to pick up any missing shard),
+   run `prepare-photos` then `photo-root` for gemma and lfm (commands above), then
+   `prepare.sh llm` and a controller per root (`GR_ROOT=gr-photos-gemma`, `gr-photos-lfm`).
+   Get the photos dataset sha once with `HfApi().dataset_info(...).sha` for `--revision`.
+3. **Photos, WorldCover**: not built. Same photo sample design but worldwide and gold
+   = the WorldCover pixel under each photo: add a point lookup that uses `src.sample`
+   on `worldcover.vrt` (never `src.read(1)` on the global VRT), a `photo-root`
+   variant with `task: worldcover`, folders `worldcover-photos-gemma/` and
+   `worldcover-photos-lfm/` (add the prefix to `_is_legacy` in `publish.py`).
+4. **Root card**: add the WorldCover pools and the photo folders to
+   `comparison.render_comparison` (results and folders tables, configs), then
+   `scripts/g5k/publish_eunis.sh` (extend `compare.sh --roots`) to republish.
+5. **KNN for WorldCover**: later, with the existing text embeddings only (corpus harrier
+   vectors; caption embeddings for photos), never the SigLIP image embeddings.
+6. **Clean up Nancy** at the end (the user allows being over the 25 GB soft quota until
+   then): `~/gr-photos/hub-cache`, `~/gr-photos/claims`, `~/gr-photos/format`,
+   `~/gr-eval-no-check`, `~/gr-eval-check`, scratch scripts in the home
+   (`~/gr-eval-no-check.sh`) and `~/gr-eval-gemma/*-job.sh`; keep result roots.
+7. Commit and push each step (the user asked for commit and push).
+
+## Practical notes
+
+- Scripts on Nancy outside the repo: `~/gr-photos/code/fetch_photos.py`,
+  `fetch-job.sh`, `fetch-reverse.sh`, `format-job.sh` (ruff fix and format on G5K, then
+  copy `~/gr-photos/format/{src,tests,scripts}` back to the repo), `lock-job.sh`
+  (resolve `uv.lock` on G5K); `~/gr-eval-gemma/test-job.sh`, `render-job.sh`.
+- The shared environment is `~/gr-eval/env` (extras `gpu` and `labelling`); every root
+  uses it and `~/gr-eval/code` (`scripts/g5k/common.sh`). Other sites get the new
+  environment only on the next `prepare.sh llm`.
+- The Qwen model was deleted from Nancy's home to save quota; `prepare.sh llm`
+  downloads it again (other sites still have it).
+- An `-a` chained job starts with whatever environment exists when it starts; rebuild
+  the environment before submitting. `oarhold` does not stop a job already starting.
+- A session cron (Claude) checked the photo eval hourly; it dies with the session.
+- `make check` thresholds: 100% coverage, CRAP < 6 (radon counts comprehensions),
+  pylint duplicate-code across tests, vulture, ty, ruff (88 columns), strict mkdocs.
+
 ## Open questions
 
 None pending with the user at the last update.
