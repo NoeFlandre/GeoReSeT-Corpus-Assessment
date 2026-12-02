@@ -174,6 +174,8 @@ def _add_knn_commands(  # pragma: no cover
     )
     embed_cmd.add_argument("--root", type=Path, required=True)
     embed_cmd.add_argument("--model-dir", type=Path, required=True)
+    # Photo captions are embedded up to 4,096 tokens, as in the photo dataset.
+    embed_cmd.add_argument("--max-tokens", type=int, default=512)
     embed_cmd.set_defaults(handler=_knn_embed)
 
     knn_cmd = commands.add_parser("knn", help="Run the KNN evaluation on one GPU")
@@ -569,7 +571,9 @@ def _knn_embed(args: argparse.Namespace) -> None:  # pragma: no cover
         if stored.exists()
         else pl.DataFrame(schema={"id": pl.String})
     )
-    filled, record = embed_missing(pool, vectors, VllmEncoder(args.model_dir))
+    filled, record = embed_missing(
+        pool, vectors, VllmEncoder(args.model_dir, args.max_tokens)
+    )
     temporary = stored.with_suffix(".tmp.parquet")
     filled.write_parquet(temporary)
     temporary.replace(stored)

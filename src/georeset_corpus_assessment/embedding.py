@@ -119,17 +119,18 @@ def _spread(found: np.ndarray) -> dict:
 class VllmEncoder:  # pragma: no cover
     """The corpus's embedding model through vLLM, from a local copy."""
 
-    def __init__(self, model_dir: Path) -> None:
-        """Load the model once."""
+    def __init__(self, model_dir: Path, max_tokens: int = MAX_TOKENS) -> None:
+        """Load the model once; texts are cut at ``max_tokens``."""
         from vllm import LLM  # noqa: PLC0415  # ty: ignore[import-not-found]
 
         self._llm = LLM(
             model=str(model_dir),
             runner="pooling",
             dtype="bfloat16",
-            max_model_len=MAX_TOKENS,
+            max_model_len=max_tokens,
             seed=0,
         )
+        self._max_tokens = max_tokens
 
     def __call__(self, texts: Sequence[str]) -> np.ndarray:
         """Return the L2-normalised vector of each text, with the corpus's prompt.
@@ -139,7 +140,9 @@ class VllmEncoder:  # pragma: no cover
         """
         tokenizer = self._llm.get_tokenizer()
         ids = tokenizer(
-            [PROMPT + text for text in texts], truncation=True, max_length=MAX_TOKENS
+            [PROMPT + text for text in texts],
+            truncation=True,
+            max_length=self._max_tokens,
         )["input_ids"]
         outputs = self._llm.embed(
             [{"prompt_token_ids": row} for row in ids], use_tqdm=False
