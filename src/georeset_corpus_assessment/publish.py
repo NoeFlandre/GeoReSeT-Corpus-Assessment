@@ -27,11 +27,13 @@ from georeset_corpus_assessment.scoring import (
     summarize,
 )
 from georeset_corpus_assessment.workqueue import item_index
-from georeset_corpus_assessment.worldmap import draw, draw_split
+from georeset_corpus_assessment.worldmap import draw, draw_polygons, draw_split
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
+
+    from shapely.geometry.base import BaseGeometry
 
     from georeset_corpus_assessment.card import KnnResults, PlaceResults
     from georeset_corpus_assessment.legend import Legend
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
 PREDICTIONS = "predictions.parquet"
 MAP = "assets/worldmap.png"
 KNN_MAP = "assets/knn_split.png"
+POLYGON_MAP = "assets/polygons.png"
 EXTRAS = (PREDICTIONS, "metrics.parquet", "README.md", "summary.json", MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
 WORLDCOVER_FOLDER = "worldcover-"
@@ -74,6 +77,7 @@ class CardInputs:
     captioner: str = ""
     source_revision: str = ""
     task: str = "eunis"
+    shapes: Sequence[BaseGeometry] = ()
 
 
 def _card(metrics: pl.DataFrame, summary: Summary, inputs: CardInputs) -> str:
@@ -111,6 +115,8 @@ def finalize(
     rows.write_parquet(out / PREDICTIONS)
     metrics.write_parquet(out / "metrics.parquet")
     draw(rows, inputs.rings, out / MAP)
+    if inputs.shapes:
+        draw_polygons(inputs.shapes, inputs.rings, out / POLYGON_MAP)
     if inputs.knn:
         regions = inputs.knn.regions
         draw_split(
@@ -186,7 +192,7 @@ def comparison_operations(readme: str) -> list[CommitOperationAdd]:
 
 
 def _made(out: Path, prefix: str) -> list[CommitOperationAdd]:
-    names = [name for name in (*EXTRAS, KNN_MAP) if (out / name).exists()]
+    names = [name for name in (*EXTRAS, KNN_MAP, POLYGON_MAP) if (out / name).exists()]
     return [CommitOperationAdd(f"{prefix}{name}", str(out / name)) for name in names]
 
 

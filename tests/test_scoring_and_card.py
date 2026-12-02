@@ -173,3 +173,20 @@ def test_finalize_and_operations_publish_the_knn_files(
     assert "knn/predictions.parquet" in paths
     assert "knn_places/metrics.parquet" in paths
     assert "assets/knn_split.png" in paths
+
+
+def test_finalize_draws_and_publishes_the_places_map(
+    tmp_path: Path, legend: Legend
+) -> None:
+    from shapely.geometry import box  # noqa: PLC0415
+
+    out_dir = tmp_path / "results"
+    out_dir.mkdir()
+    make_results(legend).write_parquet(out_dir / "item-00000.parquet")
+    final = tmp_path / "final"
+    inputs = CardInputs(
+        legend, RINGS, 10, landuse="yes", shapes=[box(2.3, 48.8, 2.4, 48.9)]
+    )
+    finalize(out_dir, final, inputs, prefixes=(3,))
+    assert (final / "assets" / "polygons.png").stat().st_size > 0
+    assert "assets/polygons.png" in [op.path_in_repo for op in operations(final)]

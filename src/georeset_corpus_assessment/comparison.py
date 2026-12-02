@@ -1,4 +1,8 @@
-"""The root card of the assessment dataset: a short guide, the scores, the folders."""
+"""The root card of the assessment dataset: a short guide, the scores, the folders.
+
+Every published pool has a section: EUNIS and WorldCover, on corpus sentences and on
+photo captions. Each pool shows its scores, its folder and its maps.
+"""
 
 from __future__ import annotations
 
@@ -8,8 +12,19 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from georeset_corpus_assessment import settings
-from georeset_corpus_assessment.card import front_matter, markdown_table
-from georeset_corpus_assessment.publish import variant_prefix
+from georeset_corpus_assessment.card import (
+    LEGEND_RECORD,
+    WORLDCOVER_RECORD,
+    front_matter,
+    markdown_table,
+)
+from georeset_corpus_assessment.photos import CAPTIONERS
+from georeset_corpus_assessment.publish import (
+    KNN_MAP,
+    MAP,
+    POLYGON_MAP,
+    variant_prefix,
+)
 
 if TYPE_CHECKING:
     from georeset_corpus_assessment.card import KnnResults, PlaceResults
@@ -26,6 +41,24 @@ CONFIG_FILES = (
 )
 # Experiments a pool has without nearest neighbours: the model's predictions and scores.
 _LLM_EXPERIMENTS = ("predictions", "metrics")
+# The evals, in card order: (task, unit, heading).
+EVALS = (
+    ("eunis", "sentence", "EUNIS habitats, corpus sentences"),
+    ("eunis", "photo", "EUNIS habitats, photo captions"),
+    ("worldcover", "sentence", "WorldCover land cover, corpus sentences"),
+    ("worldcover", "photo", "WorldCover land cover, photo captions"),
+)
+_EUNIS_CELLS = (
+    ("Level 1", "micro_f1", 1),
+    ("Level 3", "micro_f1", 3),
+    ("Baseline, level 1", "baseline_micro_f1", 1),
+    ("Baseline, level 3", "baseline_micro_f1", 3),
+)
+_WORLDCOVER_CELLS = (
+    ("Micro F1", "micro_f1", 1),
+    ("Macro F1", "macro_f1", 1),
+    ("Baseline, micro F1", "baseline_micro_f1", 1),
+)
 
 
 @dataclass(frozen=True)
@@ -33,6 +66,7 @@ class Variant:
     """One pool's run: what the root card reads from it.
 
     ``knn`` and ``places`` are ``None`` for a run that only has the model experiment.
+    ``folder`` is the pool's folder on the Hub; empty means the land-use pool's.
     """
 
     landuse: str
@@ -42,106 +76,144 @@ class Variant:
     knn: KnnResults | None = None
     places: PlaceResults | None = None
     labelling_round: str = settings.DEFAULT_ROUND
+    polygon_map: bool = False
+    folder: str = ""
+    task: str = "eunis"
+    unit: str = "sentence"
+    captioner: str = ""
+
+    @property
+    def prefix(self) -> str:
+        """Return the pool's folder, ending with a slash."""
+        return self.folder or variant_prefix(self.landuse, self.labelling_round)
 
 
-def render_comparison(yes: Variant, no: Variant, gemma: Variant | None = None) -> str:
-    """Return the root README: the scores side by side, and where each pool lives."""
-    pools = [yes, no, *([gemma] if gemma is not None else [])]
+def render_comparison(pools: list[Variant]) -> str:
+    """Return the root README: every eval's scores, folders and maps."""
     configs = "".join(configs_for(pool) for pool in pools)
     revision = settings.SOURCE_DATASET_REVISION[:7]
     body = f"""
 # GeoReSeT Corpus Assessment
 
-How well does a language model name the habitat a sentence describes? Each sentence from the [GeoReSeT corpus](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) is checked against the [EUNIS habitat map](https://zenodo.org/records/16985100). The model reads the sentence and names the habitat classes it thinks the place has. Its answer is scored against the map.
+How well does a language model name the land a text describes? Each text is a sentence from the [GeoReSeT corpus](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) or a caption of a geotagged photo from [{settings.PHOTO_DATASET}](https://huggingface.co/datasets/{settings.PHOTO_DATASET}). The model reads the text and names the classes it thinks the place has. Its answer is scored against a map: the [EUNIS habitat map]({LEGEND_RECORD}) for Europe, or [ESA WorldCover 2021]({WORLDCOVER_RECORD}) for the whole world.
 
 ## Results
 
-{results_table(pools)}
-
-Micro F1 on {yes.summary.sentences:,} sentences per pool. Higher is better. The baseline always names the most common class of the sample.
+{results_section(pools)}
 
 ## Folders
 
 {folders_table(pools)}
 
-Each folder has the model's answer for each sentence, the scores at every level, a map and its own card.
+Each folder has the model's answer for each text, the scores, its maps and its own card.
+
+## Maps
+
+Where each sample was drawn from: the texts per H3 cell, the places (polygons) the sentences are about, and, for the nearest-neighbour experiments, the neighbour and test regions.
+
+{maps_section(pools)}
 
 ## Method
 
-- **Source:** [`{settings.SOURCE_DATASET}`](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) at revision `{revision}`.
-- **Pools:** sentences that a labelling model marked as describing land use (`yes`) or not (`no`). The pools differ only in those labels.
-- **Sample:** {yes.summary.sentences:,} sentences, spread over the map by H3 cell, with seed {settings.SEED}.
-- **Truth:** the habitat classes that cover at least 10% of the place's polygon on the EUNIS map.
-- **Model:** [`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}) at revision `{settings.MODEL_REVISION[:7]}`, bfloat16, prompt `zero-shot-v2`.
+- **Source:** [`{settings.SOURCE_DATASET}`](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) at revision `{revision}`, and the photo captions of [`{settings.PHOTO_DATASET}`](https://huggingface.co/datasets/{settings.PHOTO_DATASET}).
+- **Pools:** sentences that a labelling model marked as describing land use (`yes`) or not (`no`), or photos captioned by a vision model.
+- **Sample:** {settings.LIMIT:,} texts per pool, spread over the map by H3 cell, with seed {settings.SEED}.
+- **Truth, EUNIS:** the habitat classes that cover at least 10% of the place's polygon, or the class of the pixel under a photo.
+- **Truth, WorldCover:** the same rules on the WorldCover map, worldwide.
+- **Model:** [`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}) at revision `{settings.MODEL_REVISION[:7]}`, bfloat16.
 
 ## Use
 
 ```python
 from datasets import load_dataset
 
-answers = load_dataset("{settings.RESULTS_DATASET}", "{_config_name(yes)}-predictions", split="train")
+answers = load_dataset("{settings.RESULTS_DATASET}", "{_config_name(pools[0])}-predictions", split="train")
 ```
 
 ## Notes
 
-- The truth comes from a modelled map, not from the sentence.
-- Nearest-neighbour experiments are in `{variant_prefix("yes")}` only.
+- The truth comes from a modelled map, not from the text.
 - Sentences come from OpenStreetMap and public web pages. Their licences are in the [corpus card](https://huggingface.co/datasets/{settings.SOURCE_DATASET}).
 """
     return front_matter(configs) + body
 
 
+def results_section(pools: list[Variant]) -> str:
+    """Return one table per eval that has pools, under its heading."""
+    groups = [(heading, _members(pools, task, unit)) for task, unit, heading in EVALS]
+    return "\n\n".join(
+        f"### {heading}\n\n{results_table(members)}"
+        for heading, members in groups
+        if members
+    )
+
+
+def _members(pools: list[Variant], task: str, unit: str) -> list[Variant]:
+    return [pool for pool in pools if pool.task == task and pool.unit == unit]
+
+
 def results_table(pools: list[Variant]) -> str:
-    """Return micro F1 at levels 1 and 3, with the baseline, for each pool."""
+    """Return the micro F1 and baseline of each pool of one eval."""
+    cells = _WORLDCOVER_CELLS if pools[0].task == "worldcover" else _EUNIS_CELLS
     rows = [
         [
             _pool_name(pool),
             *(
                 f"{_value(_full_run(pool.metrics), column, level):.3f}"
-                for column, level in _CELLS
+                for _, column, level in cells
             ),
         ]
         for pool in pools
     ]
-    return markdown_table(
-        ["Pool", "Level 1", "Level 3", "Baseline, level 1", "Baseline, level 3"], rows
-    )
-
-
-_CELLS = (
-    ("micro_f1", 1),
-    ("micro_f1", 3),
-    ("baseline_micro_f1", 1),
-    ("baseline_micro_f1", 3),
-)
+    return markdown_table(["Pool", *(name for name, _, _ in cells)], rows)
 
 
 def folders_table(pools: list[Variant]) -> str:
-    """Return the folder of each pool, its size and the model that labelled it."""
-    rows = []
-    for pool in pools:
-        prefix = variant_prefix(pool.landuse, pool.labelling_round)
-        meaning = "describes land use" if pool.landuse == "yes" else "does not"
-        rows.append(
-            [
-                f"[`{prefix}`]({prefix}README.md)",
-                meaning,
-                f"{pool.pool:,}",
-                settings.LABELLER_NAMES[pool.labelling_round],
-            ]
+    """Return the folder of each pool, its eval, its size and who made its texts."""
+    rows = [
+        [
+            f"[`{pool.prefix}`]({pool.prefix}README.md)",
+            _heading(pool),
+            _meaning(pool),
+            f"{pool.pool:,}",
+            _maker(pool),
+        ]
+        for pool in pools
+    ]
+    return markdown_table(
+        ["Folder", "Eval", "Texts", "In the pool", "Labelled or captioned by"], rows
+    )
+
+
+def maps_section(pools: list[Variant]) -> str:
+    """Return each pool's maps: where its sample is, its places, its KNN regions."""
+    return "\n\n".join(_pool_maps(pool) for pool in pools)
+
+
+def _pool_maps(pool: Variant) -> str:
+    name = f"{_heading(pool)}: {_pool_name(pool)}"
+    lines = [
+        f"### {name}",
+        "",
+        f"![Where the sample is: texts per H3 cell]({pool.prefix}{MAP})",
+    ]
+    if pool.polygon_map:
+        lines.append(
+            f"![The places (polygons) of the sample]({pool.prefix}{POLYGON_MAP})"
         )
-    return markdown_table(["Folder", "Sentences", "In the pool", "Labelled by"], rows)
+    if pool.knn is not None:
+        lines.append(f"![Neighbour and test regions]({pool.prefix}{KNN_MAP})")
+    return "\n".join(lines)
 
 
 def configs_for(variant: Variant) -> str:
-    """Return the dataset configs of one pool; the default LFM yes predictions lead.
+    """Return the dataset configs of one pool; the first pool's predictions lead.
 
     A pool with no nearest-neighbour experiments lists only its predictions and metrics.
     """
-    folder = variant_prefix(variant.landuse, variant.labelling_round)
     name = _config_name(variant)
     return "".join(
-        f"- config_name: {name}-{experiment}\n  data_files: {folder}{path}\n"
+        f"- config_name: {name}-{experiment}\n  data_files: {variant.prefix}{path}\n"
         f"{_default_flag(variant, experiment)}"
         for experiment, path in _config_files(variant)
     )
@@ -155,24 +227,43 @@ def _config_files(variant: Variant) -> list[tuple[str, str]]:
 
 
 def _default_flag(variant: Variant, experiment: str) -> str:
-    """Return the default marker for the yes predictions of the default round."""
-    is_default = variant.labelling_round == settings.DEFAULT_ROUND
-    if is_default and variant.landuse == "yes" and experiment == "predictions":
+    """Return the default marker for the EUNIS yes predictions of the default round."""
+    is_default = (
+        variant.labelling_round == settings.DEFAULT_ROUND
+        and not variant.folder
+        and variant.landuse == "yes"
+    )
+    if is_default and experiment == "predictions":
         return "  default: true\n"
     return ""
 
 
 def _config_name(variant: Variant) -> str:
     """Return the config prefix: the pool's folder name."""
-    return variant_prefix(variant.landuse, variant.labelling_round).rstrip("/")
+    return variant.prefix.rstrip("/")
+
+
+def _heading(pool: Variant) -> str:
+    return next(h for t, u, h in EVALS if t == pool.task and u == pool.unit)
+
+
+def _meaning(pool: Variant) -> str:
+    if pool.unit == "photo":
+        return "photo captions"
+    return "describes land use" if pool.landuse == "yes" else "does not"
+
+
+def _maker(pool: Variant) -> str:
+    if pool.unit == "photo":
+        return CAPTIONERS[pool.captioner][0]
+    return settings.LABELLER_NAMES[pool.labelling_round]
 
 
 def _pool_name(pool: Variant) -> str:
-    """Return the pool's name for the results table."""
-    labeller = settings.LABELLER_NAMES[pool.labelling_round]
-    if pool.landuse == "yes":
-        return f"{labeller}, describes land use"
-    return f"{labeller}, does not"
+    """Return the pool's name for the tables and maps."""
+    if pool.unit == "photo":
+        return f"{_maker(pool)} captions"
+    return f"{_maker(pool)}, {_meaning(pool)}"
 
 
 def _full_run(metrics: pl.DataFrame) -> pl.DataFrame:
