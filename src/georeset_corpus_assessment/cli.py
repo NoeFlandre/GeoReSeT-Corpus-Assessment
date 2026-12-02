@@ -52,7 +52,6 @@ from georeset_corpus_assessment.prepare import (
     SENTENCE_COLUMNS,
     build_pool,
     legend_table_from_csv,
-    merge_pool_parts,
     select_part,
 )
 from georeset_corpus_assessment.publish import (
@@ -197,7 +196,7 @@ def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
         )
         for part in range(args.parts)
     ]
-    pool = merge_pool_parts(parts)
+    pool = pl.concat(parts, how="vertical")
     order = round_robin(pool, settings.SEED).head(settings.LIMIT)
     args.root.mkdir(parents=True, exist_ok=True)
     order.write_parquet(args.root / "order.parquet")

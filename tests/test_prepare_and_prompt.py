@@ -8,7 +8,6 @@ from georeset_corpus_assessment.prepare import (
     build_pool,
     compact_labels,
     legend_table_from_csv,
-    merge_pool_parts,
     select_part,
 )
 from georeset_corpus_assessment.prompt import (
@@ -99,14 +98,6 @@ def test_select_part_rejects_an_out_of_range_part() -> None:
 
     with pytest.raises(ValueError, match="part must satisfy"):
         select_part(["a.parquet"], 2, 2)
-
-
-def test_merge_pool_parts_concatenates_rows() -> None:
-
-    merged = merge_pool_parts(
-        [pl.DataFrame({"id": ["a"]}), pl.DataFrame({"id": ["b"]})]
-    )
-    assert merged["id"].to_list() == ["a", "b"]
 
 
 def test_compact_labels_keeps_labelled_rows_and_needed_columns() -> None:

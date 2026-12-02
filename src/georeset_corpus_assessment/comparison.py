@@ -100,9 +100,9 @@ def labeller_section(lfm: Variant, gemma: Variant) -> str:
 
 Each round picks its own yes pool, with the same rules, seed and sample size. Only the labelling round differs: LFM is `lfm25-dspark-p2fb4856` and Gemma is `gemma4-e4b-p2fb4856`. Each cell gives the **LFM** value, then the **Gemma** value. Gemma's failed rows are not in its pool.
 
-{labeller_pool_table(lfm, gemma)}
+{pool_table(lfm, gemma, header="LFM / Gemma", experiments=False)}
 
-{labeller_llm_table(lfm, gemma)}
+{llm_table(lfm, gemma)}
 
 The Gemma pool's full card and predictions are in [`{folder}`]({folder}README.md). It has the model experiment only.
 """
@@ -138,34 +138,6 @@ def _config_name(variant: Variant) -> str:
     return f"{variant.landuse}-{variant.labelling_round}"
 
 
-def labeller_pool_table(lfm: Variant, gemma: Variant) -> str:
-    """Return the sizes of the two yes pools and of the sample."""
-    rows = [
-        ("Sentences in the pool", lambda v: f"{v.pool:,}"),
-        ("Sentences in the sample", lambda v: f"{v.summary.sentences:,}"),
-        ("True classes per sentence", lambda v: f"{v.summary.gold_per_sentence:.2f}"),
-        (
-            "Classes named per sentence",
-            lambda v: f"{v.summary.predicted_per_sentence:.2f}",
-        ),
-        ("Baseline class", lambda v: f"`{v.summary.baseline_class}`"),
-    ]
-    return markdown_table(
-        ["Measure", "LFM / Gemma"],
-        [[name, f"{show(lfm)} / {show(gemma)}"] for name, show in rows],
-    )
-
-
-def labeller_llm_table(lfm: Variant, gemma: Variant) -> str:
-    """Return the model's scores per level, LFM then Gemma, with the baseline."""
-    full = [_full_run(lfm.metrics), _full_run(gemma.metrics)]
-    rows = [
-        [str(level), *(_pair(*full, column, level) for column in _LLM_COLUMNS)]
-        for level in range(1, MAX_LEVEL + 1)
-    ]
-    return markdown_table(RESULTS_HEADER, rows)
-
-
 def knn_sections(yes: Variant, no: Variant) -> str:
     """Return experiments 2 and 3, or a note when a pool lacks their results."""
     yes_knn, no_knn = yes.knn, no.knn
@@ -199,8 +171,14 @@ def _places_count(variant: Variant, key: str) -> str:
     return f"{variant.places.summary[key]:,}"
 
 
-def pool_table(yes: Variant, no: Variant) -> str:
-    """Return the sizes of the two pools and of their experiment splits."""
+def pool_table(
+    first: Variant,
+    second: Variant,
+    header: str = "Yes / no",
+    *,
+    experiments: bool = True,
+) -> str:
+    """Return two pools' sizes, and their experiment splits when asked."""
     rows = [
         ("Sentences in the pool", lambda v: f"{v.pool:,}"),
         ("Sentences in the sample", lambda v: f"{v.summary.sentences:,}"),
@@ -210,23 +188,26 @@ def pool_table(yes: Variant, no: Variant) -> str:
             lambda v: f"{v.summary.predicted_per_sentence:.2f}",
         ),
         ("Baseline class", lambda v: f"`{v.summary.baseline_class}`"),
-        (
-            "Test sentences, experiment 2",
-            lambda v: _knn_count(v, "test_sentences"),
-        ),
-        (
-            "Neighbour sentences, experiment 2",
-            lambda v: _knn_count(v, "train_sentences"),
-        ),
-        ("Test places, experiment 3", lambda v: _places_count(v, "test_places")),
-        (
-            "Neighbour places, experiment 3",
-            lambda v: _places_count(v, "train_places"),
-        ),
     ]
+    if experiments:
+        rows += [
+            (
+                "Test sentences, experiment 2",
+                lambda v: _knn_count(v, "test_sentences"),
+            ),
+            (
+                "Neighbour sentences, experiment 2",
+                lambda v: _knn_count(v, "train_sentences"),
+            ),
+            ("Test places, experiment 3", lambda v: _places_count(v, "test_places")),
+            (
+                "Neighbour places, experiment 3",
+                lambda v: _places_count(v, "train_places"),
+            ),
+        ]
     return markdown_table(
-        ["Measure", "Yes / no"],
-        [[name, f"{show(yes)} / {show(no)}"] for name, show in rows],
+        ["Measure", header],
+        [[name, f"{show(first)} / {show(second)}"] for name, show in rows],
     )
 
 

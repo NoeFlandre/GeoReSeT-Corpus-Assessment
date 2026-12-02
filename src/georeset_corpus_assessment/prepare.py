@@ -49,11 +49,6 @@ def compact_labels(labels: pl.DataFrame) -> pl.DataFrame:
     return labels.filter(pl.col("eunis_code").is_not_null()).select(LABEL_COLUMNS)
 
 
-def merge_pool_parts(parts: list[pl.DataFrame]) -> pl.DataFrame:
-    """Concatenate the pool parts built from disjoint sets of source files."""
-    return pl.concat(parts, how="vertical")
-
-
 def legend_table_from_csv(path: Path) -> pl.DataFrame:
     """Read the detailed EUNIS legend CSV, keeping the hierarchy columns."""
     return pl.read_csv(path, infer_schema_length=None)
