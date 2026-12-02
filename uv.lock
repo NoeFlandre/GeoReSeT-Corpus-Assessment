@@ -1201,6 +1201,8 @@ dependencies = [
     { name = "h3" },
     { name = "huggingface-hub" },
     { name = "matplotlib" },
+    { name = "numpy", version = "2.3.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.13' and sys_platform != 'darwin'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.13' or sys_platform == 'darwin'" },
     { name = "polars", extra = ["rtcompat"] },
 ]
 
@@ -1227,6 +1229,7 @@ requires-dist = [
     { name = "h3", specifier = ">=4.5.0" },
     { name = "huggingface-hub", specifier = ">=2.4.0" },
     { name = "matplotlib", specifier = ">=3.10" },
+    { name = "numpy", specifier = ">=2.3" },
     { name = "polars", extras = ["rtcompat"], specifier = ">=2.1.0" },
     { name = "vllm", marker = "sys_platform == 'linux' and extra == 'gpu'", specifier = "==0.34.0" },
 ]

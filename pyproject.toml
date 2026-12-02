@@ -8,6 +8,7 @@ dependencies = [
     "h3>=4.5.0",
     "huggingface-hub>=2.4.0",
     "matplotlib>=3.10",
+    "numpy>=2.3",
     "polars[rtcompat]>=2.1.0",
 ]
 
@@ -60,6 +61,7 @@ max-complexity = 5
 "tests/**" = ["D", "PLR2004", "S101"]
 "scripts/**" = ["T201"]
 "src/georeset_corpus_assessment/card.py" = ["E501"]
+"src/georeset_corpus_assessment/comparison.py" = ["E501"]
 
 # --- Type checking ----------------------------------------------------------
 

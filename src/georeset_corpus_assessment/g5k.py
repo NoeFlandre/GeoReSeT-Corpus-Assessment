@@ -77,7 +77,7 @@ class Grid:
             f"{self.root}/logs/%jobid%.out",
             "-E",
             f"{self.root}/logs/%jobid%.err",
-            f"bash {self.root}/code/scripts/g5k/worker.sh",
+            f"GR_ROOT={self.root} bash {self.root}/code/scripts/g5k/worker.sh",
         ]
         try:
             output = self.ssh(site, shlex.join(command))
@@ -101,6 +101,11 @@ class Grid:
                 f"{results}/",
             ]
         )
+
+
+def home_relative(root: Path, home: Path) -> str:
+    """Return a pool root as the sites see it: its path under the home folder."""
+    return str(root.relative_to(home))
 
 
 def apply_items(grid: Grid, site: str, command: str, items: list[int]) -> None:

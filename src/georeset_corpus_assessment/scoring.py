@@ -69,20 +69,30 @@ def score_prefixes(
 def _score_subset(
     subset: pl.DataFrame, legend: Legend, prefix: int, baseline: str
 ) -> list[dict[str, object]]:
-    gold = _label_sets(subset["gold_identifiers"])
-    model = score_levels(legend, gold, _label_sets(subset["predicted"]))
-    guess = score_levels(legend, gold, [frozenset({baseline})] * subset.height)
+    truncated = int((subset["parse_error"] == "truncated").sum())
+    return [
+        {"prefix": prefix, **row, "truncated": truncated}
+        for row in score_rows(subset, legend, baseline)
+    ]
+
+
+def score_rows(
+    rows: pl.DataFrame, legend: Legend, baseline: str
+) -> list[dict[str, object]]:
+    """Score ``predicted`` and the one-class baseline against the gold, per level."""
+    gold = _label_sets(rows["gold_identifiers"])
+    model = score_levels(legend, gold, _label_sets(rows["predicted"]))
+    guess = score_levels(legend, gold, [frozenset({baseline})] * rows.height)
     return [
         {
-            "prefix": prefix,
-            "sentences": subset.height,
+            "sentences": rows.height,
             "level": level,
             "micro_f1": scores.micro_f1,
             "macro_f1": scores.macro_f1,
             "baseline_micro_f1": guess[level].micro_f1,
             "baseline_macro_f1": guess[level].macro_f1,
+            "baseline": baseline,
             "labels": scores.labels,
-            "truncated": int((subset["parse_error"] == "truncated").sum()),
         }
         for level, scores in model.items()
     ]

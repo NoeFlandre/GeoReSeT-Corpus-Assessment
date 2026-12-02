@@ -3,8 +3,18 @@
 from __future__ import annotations
 
 SOURCE_DATASET = "NoeFlandre/GeoReSeT-Corpus"
-SOURCE_DATASET_REVISION = "a631910c0642911c64f43c0107df260a9ba75ee9"
+SOURCE_DATASET_REVISION = "2d89d7c40c3fc7f87b4d34f94eeb172a7182a49e"
+# Labelling rounds: one land-use decision per sentence (`yes`, `no` or `failed`).
+LABELLING_ROUNDS = {
+    "lfm25-dspark-p2fb4856": "labels/lfm25-dspark-p2fb4856/decisions.parquet",
+    "gemma4-e4b-p2fb4856": "labels/gemma4-e4b-p2fb4856/decisions.parquet",
+}
+# The round behind the published `landuse-yes/` and `landuse-no/` pools.
+DEFAULT_ROUND = "lfm25-dspark-p2fb4856"
+# The pool is either the sentences labelled land use (`yes`) or the others (`no`).
+LANDUSE_CHOICES = ("yes", "no")
 RESULTS_DATASET = "NoeFlandre/GeoReSeT-Corpus-Assessment"
+
 
 MODEL_ID = "Qwen/Qwen3.5-9B"
 MODEL_REVISION = "c202236235762e1c871ad0ccb60c8ee5ba337b9a"

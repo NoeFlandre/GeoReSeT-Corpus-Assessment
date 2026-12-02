@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import polars as pl
+
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.knn import SPLIT_RESOLUTION, TEST_SHARE, VOTE_SHARE
 from georeset_corpus_assessment.legend import MAX_LEVEL
+from georeset_corpus_assessment.places import ALL, BUCKETS
 from georeset_corpus_assessment.prompt import build_messages, candidates
 
 if TYPE_CHECKING:
-    import polars as pl
+    from collections.abc import Sequence
 
     from georeset_corpus_assessment.legend import EunisClass, Legend
     from georeset_corpus_assessment.scoring import Summary
 
-HEADER = """---
+META = """---
 license: other
 pretty_name: GeoReSeT Corpus Assessment
 task_categories:
@@ -28,36 +33,91 @@ tags:
 - openstreetmap
 - llm-evaluation
 configs:
-- config_name: predictions
+{configs}---
+"""
+
+BASE_CONFIGS = """- config_name: predictions
   data_files: data/*.parquet
   default: true
 - config_name: metrics
   data_files: metrics.parquet
----
 """
+
+KEPT = {
+    "yes": "marked as describing land use",
+    "no": "marked as not describing land use",
+}
+
+KNN_CONFIGS = """- config_name: knn_predictions
+  data_files: knn/predictions.parquet
+- config_name: knn_neighbours
+  data_files: knn/neighbours.parquet
+- config_name: knn_metrics
+  data_files: knn/metrics.parquet
+"""
+
+PLACE_CONFIGS = """- config_name: knn_places_predictions
+  data_files: knn_places/predictions.parquet
+- config_name: knn_places_metrics
+  data_files: knn_places/metrics.parquet
+"""
+
+
+@dataclass(frozen=True)
+class KnnResults:
+    """What the KNN job wrote: scores per k and level, counts, and the regions."""
+
+    metrics: pl.DataFrame
+    summary: dict[str, int]
+    regions: pl.DataFrame
+
+
+@dataclass(frozen=True)
+class PlaceResults:
+    """What the per-place KNN job wrote: scores per k, size group and level."""
+
+    metrics: pl.DataFrame
+    summary: dict[str, int]
+
 
 LEGEND_RECORD = settings.LEGEND_URL.split("/files/")[0]
 
-TABLE_HEAD = (
-    "| Level | Model micro F1 | Model macro F1 | Baseline micro F1 "
-    "| Baseline macro F1 |\n|---|---|---|---|---|"
-)
+RESULTS_HEADER = [
+    "Level",
+    "Model micro F1",
+    "Model macro F1",
+    "Baseline micro F1",
+    "Baseline macro F1",
+]
 
 
 def _short(revision: str) -> str:
     return revision[:7]
 
 
+def markdown_table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+    """Return a Markdown table with one header row and one line per row."""
+    lines = [f"| {' | '.join(header)} |", f"|{'---|' * len(header)}"]
+    lines.extend(f"| {' | '.join(row)} |" for row in rows)
+    return "\n".join(lines)
+
+
 def results_table(metrics: pl.DataFrame, prefix: int) -> str:
     """Return the Markdown table of one prefix, one row per level."""
     rows = metrics.filter(metrics["prefix"] == prefix).sort("level")
-    lines = [TABLE_HEAD]
-    lines.extend(
-        f"| {row['level']} | {row['micro_f1']:.3f} | {row['macro_f1']:.3f} "
-        f"| {row['baseline_micro_f1']:.3f} | {row['baseline_macro_f1']:.3f} |"
-        for row in rows.iter_rows(named=True)
+    return markdown_table(
+        RESULTS_HEADER,
+        [
+            [
+                str(row["level"]),
+                f"{row['micro_f1']:.3f}",
+                f"{row['macro_f1']:.3f}",
+                f"{row['baseline_micro_f1']:.3f}",
+                f"{row['baseline_macro_f1']:.3f}",
+            ]
+            for row in rows.iter_rows(named=True)
+        ],
     )
-    return "\n".join(lines)
 
 
 def results_section(metrics: pl.DataFrame, summary: Summary) -> str:
@@ -177,43 +237,168 @@ def _code_list(classes: list[EunisClass]) -> str:
     return ", ".join(f"`{c.identifier}`" for c in classes)
 
 
-def render(metrics: pl.DataFrame, summary: Summary, legend: Legend, pool: int) -> str:
-    """Return the full README of the results dataset."""
+def knn_table(metrics: pl.DataFrame) -> str:
+    """Return one row per k and one for the baseline, micro then macro F1 per level."""
+    header = ["k", "Micro F1 L1", "L2", "L3", "Macro F1 L1", "L2", "L3"]
+    rows = []
+    for k in sorted(set(metrics["k"].to_list())):
+        by_k = metrics.filter(pl.col("k") == k).sort("level")
+        rows.append([str(k), *_scores(by_k["micro_f1"], by_k["macro_f1"])])
+    first = metrics.filter(pl.col("k") == metrics["k"].min()).sort("level")
+    baseline = f"Always `{first['baseline'][0]}`"
+    rows.append(
+        [baseline, *_scores(first["baseline_micro_f1"], first["baseline_macro_f1"])]
+    )
+    return markdown_table(header, rows)
+
+
+def _scores(micro: pl.Series, macro: pl.Series) -> list[str]:
+    return [f"{value:.3f}" for value in [*micro, *macro]]
+
+
+def knn_section(knn: KnnResults) -> str:
+    """Return the plain-words section of the nearest-neighbour test."""
+    n = knn.summary
+    cells = n["test_cells"] + n["train_cells"]
+    missing = n["test_without_vector"]
+    note = (
+        f" {missing:,} test sentences have no stored embedding and are left out."
+        if missing
+        else ""
+    )
+    return f"""
+## Experiment 2: nearest neighbours per sentence
+
+No language model: each test sentence takes the habitat classes of the most similar sentences **from other regions**.
+
+- **Regions:** the map is cut into H3 hexagons of resolution {SPLIT_RESOLUTION} (about 87,000 km²). {n["test_cells"]} of {cells} hexagons ({TEST_SHARE:.0%}, chosen at random with seed {settings.SEED}) are test regions.
+- **Test:** the {n["test_sentences"]:,} sentences of experiment 1 that lie in test regions.{note}
+- **Neighbours:** the {n["train_sentences"]:,} pool sentences in the other regions. {n["train_dropped_copies"]:,} more were left out because the same text is also in the test, and {n["train_without_vector"]:,} more have no stored embedding.
+- **Similarity:** cosine between the corpus's own sentence embeddings (`microsoft/harrier-oss-v1-0.6b`).
+- **Vote:** a class is predicted when at least {VOTE_SHARE:.0%} of the k nearest neighbours have it; if none does, the most frequent one is.
+
+{knn_table(knn.metrics)}
+
+![Neighbour and test regions](assets/knn_split.png)
+
+Files: `knn/predictions.parquet` (classes per test sentence and k), `knn/neighbours.parquet` (the {max(knn.metrics["k"].to_list())} nearest neighbours of each test sentence, with their similarity), `knn/metrics.parquet` (the table above), `knn/regions.parquet` (each hexagon and whether it is a test region).
+"""
+
+
+def place_breakdown(metrics: pl.DataFrame) -> str:
+    """Return micro F1 at levels 1 and 3 for each size group and k."""
+    ks = sorted(set(metrics["k"].to_list()))
+    header = ["Sentences per place", "Places", *(f"k={k}" for k in ks)]
+    groups = metrics.filter(pl.col("bucket") != ALL)
+    present = set(groups["bucket"].to_list())
+    rows = [
+        _bucket_row(groups.filter(pl.col("bucket") == name), name, ks)
+        for _, name in BUCKETS
+        if name in present
+    ]
+    return markdown_table(header, rows)
+
+
+def _bucket_row(rows: pl.DataFrame, name: str, ks: list[int]) -> list[str]:
+    cells = []
+    for k in ks:
+        by_k = rows.filter(pl.col("k") == k)
+        levels = dict(
+            zip(by_k["level"].to_list(), by_k["micro_f1"].to_list(), strict=True)
+        )
+        cells.append(f"{levels[1]:.3f} / {levels[MAX_LEVEL]:.3f}")
+    return [name, f"{rows['sentences'][0]:,}", *cells]
+
+
+def place_section(places: PlaceResults) -> str:
+    """Return the plain-words section of the per-place nearest-neighbour test."""
+    n = places.summary
+    overall = places.metrics.filter(pl.col("bucket") == ALL).drop("bucket")
+    return f"""
+## Experiment 3: nearest neighbours per place
+
+The same test as experiment 2, but per place instead of per sentence: a place is one OpenStreetMap polygon, described by **all** its sentences.
+
+- **Places:** a place's vector is the mean of its sentences' vectors. Its true classes are the polygon's.
+- **Test:** the {n["test_places"]:,} test places are the polygons of experiment 2's test sentences, each with every pool sentence it has in the test regions.
+- **Neighbours:** {n["train_places"]:,} places in the other regions, built the same way; a test place is never a neighbour.
+- **Vote and scoring:** as in experiment 2.
+
+{knn_table(overall)}
+
+Micro F1 at levels 1 and 3, by how many sentences a place has:
+
+{place_breakdown(places.metrics)}
+
+Files: `knn_places/predictions.parquet` (classes per test place and k, with its number of sentences), `knn_places/metrics.parquet` (every level, k and size group).
+"""
+
+
+def front_matter(configs: str) -> str:
+    """Return the YAML header of a card, listing its dataset configs."""
+    return META.format(configs=configs)
+
+
+def render(  # noqa: PLR0913
+    metrics: pl.DataFrame,
+    summary: Summary,
+    legend: Legend,
+    pool: int,
+    *,
+    knn: KnnResults | None = None,
+    places: PlaceResults | None = None,
+    landuse: str = "yes",
+    labelling_round: str = settings.DEFAULT_ROUND,
+) -> str:
+    """Return the full README of one land-use pool's results."""
     counts = level_counts(legend)
     finest = candidates(legend)
     broad, example = _broad_and_example(finest)
     truncated = 100 * summary.truncated / summary.sentences
+    labeller = (
+        ""
+        if labelling_round == settings.DEFAULT_ROUND
+        else f", labelled by {labelling_round}"
+    )
     body = f"""
-# GeoReSeT Corpus Assessment
+# GeoReSeT Corpus Assessment: land use = {landuse}{labeller}
 
-Can a language model tell what kind of habitat a place is, from one sentence about it?
+How much does a sentence about a place tell about the habitat there? Three experiments on English sentences from the [GeoReSeT corpus](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), all checked against the [EUNIS habitat map]({LEGEND_RECORD}):
 
-[`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}) read {summary.sentences:,} English sentences about places in Europe, taken from websites, Wikipedia, Wikivoyage and descriptions linked to OpenStreetMap places. For each sentence it named the EUNIS habitat classes it thought the place has. We compare its answer with the [EUNIS habitat map]({LEGEND_RECORD}) at that place.
+1. **A language model reads each sentence** and names the habitat classes ({summary.sentences:,} sentences).
+2. **Nearest neighbours per sentence:** each sentence takes the classes of the most similar sentences from other regions.
+3. **Nearest neighbours per place:** the same, with all the sentences about a place pooled together.
 
 ![Map of the sentences: one hexagon per sampling area, coloured by number of sentences](assets/worldmap.png)
 
-## Results
+## Scoring
+
+- **Truth:** the classes that cover at least 10% of the place's OpenStreetMap polygon on the EUNIS habitat map.
+- **Classes:** answers use the {len(finest)} most detailed classes of the map's legend: {counts[MAX_LEVEL]} level-3 classes (for example `{example.identifier}` {example.name}) plus {len(finest) - counts[MAX_LEVEL]} classes with no finer split ({broad}).
+- **Levels:** EUNIS is a tree. Level 1 has {counts[1]} broad classes, level 2 has {counts[2]}, level 3 has {counts[3]}. Answers are scored at all three: at level 1, `{example.identifier}` counts as `{example.path[0]}`. A class with no finer split keeps its name at every level.
+- **F1** goes from 0 to 1, higher is better. **Micro F1** pools all answers, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones.
+- **Baseline:** always answer the most common true class of the test set.
+
+## Sentences
+
+- **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(settings.SOURCE_DATASET_REVISION)}`.
+- **Kept:** sentences written in English, {KEPT[landuse]}, and linked to exactly one polygon that has an EUNIS label: {pool:,} sentences.
+- **Sample:** each sentence gets its H3 cell (resolution 5, about 250 km²). Cells take turns: one sentence from every cell, then a second from every cell, and so on, in a fixed random order (seed {settings.SEED}). The first {summary.sentences:,} sentences are kept. Any first part of this order is spread evenly over the map, so the first 1,000 or 10,000 rows are fair smaller samples.
+
+## Experiment 1: a language model reads each sentence
+
+[`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}) read each sentence and named the habitat classes it thought the place has. The baseline here answers `{summary.baseline_class}` (in {summary.baseline_share:.0%} of sentences).
 
 | Measure | Value |
 |---|---|
 | Sentences | {summary.sentences:,} |
-| Classes the model can choose from | {len(finest)} |
 | True classes per sentence (average) | {summary.gold_per_sentence:.2f} |
 | Classes named by the model per sentence (average) | {summary.predicted_per_sentence:.2f} |
 | Answers cut at {settings.MAX_NEW_TOKENS:,} tokens (counted as empty) | {truncated:.0f}% |
 
-F1 goes from 0 to 1, higher is better. **Micro F1** pools all answers, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones. The **baseline** always answers `{summary.baseline_class}`, the most common true class (in {summary.baseline_share:.0%} of sentences).
-
 {results_section(metrics, summary)}
 
-## Task
-
-- **Input:** one sentence.
-- **Output:** any number of classes from a list of {len(finest)}: the most detailed classes of the EUNIS habitat map legend. That is {counts[MAX_LEVEL]} level-3 classes (for example `{example.identifier}` {example.name}) plus {len(finest) - counts[MAX_LEVEL]} classes that have no finer split ({broad}).
-- **Truth:** the classes that cover at least 10% of the place's OpenStreetMap polygon on the EUNIS habitat map.
-- **Levels:** EUNIS is a tree. Level 1 has {counts[1]} broad classes, level 2 has {counts[2]}, level 3 has {counts[3]}. Answers are given at the most detailed level and scored at all three: at level 1, `{example.identifier}` counts as `{example.path[0]}`. A class with no finer split keeps its name at every level.
-
-## Prompt
+### Prompt
 
 Zero-shot: no examples. The full list of {len(finest)} classes is in every prompt.
 
@@ -223,22 +408,17 @@ Zero-shot: no examples. The full list of {len(finest)} classes is in every promp
 
 The last `FINAL:` line is read. Names not in the list are dropped (kept in `invalid`). An answer without a `FINAL:` line, or cut at the token limit, counts as empty.
 
-## Settings
+### Settings
 
 - **Model:** `{settings.MODEL_ID}`, revision `{_short(settings.MODEL_REVISION)}`, {settings.DTYPE}.
 - **Decoding:** greedy (always the most likely token), repetition penalty {settings.REPETITION_PENALTY}, up to {settings.MAX_NEW_TOKENS:,} new tokens. The chat template's thinking mode is off, but the model still reasons briefly in its answer before the `FINAL:` line.
 - **Engine:** `{settings.ENGINE}`, on Grid'5000 GPUs.
 
-## Sentences
-
-- **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(settings.SOURCE_DATASET_REVISION)}`.
-- **Kept:** sentences written in English, marked as describing land use, and linked to exactly one polygon that has an EUNIS label: {pool:,} sentences.
-- **Sample:** each sentence gets its H3 cell (resolution 5, about 250 km²). Cells take turns: one sentence from every cell, then a second from every cell, and so on, in a fixed random order (seed {settings.SEED}). The first {summary.sentences:,} sentences are kept. Any first part of this order is spread evenly over the map, so the first 1,000 or 10,000 rows are fair smaller samples.
-
+{knn_section(knn) if knn else ""}{place_section(places) if places else ""}
 ## Files
 
-- `data/item-NNNNN.parquet`: {settings.ITEM_SIZE} sentences per file, in sampling order.
-- `metrics.parquet`: the scores, per sample size and level.
+- `data/item-NNNNN.parquet`: experiment 1, {settings.ITEM_SIZE} sentences per file, in sampling order.
+- `metrics.parquet`: experiment 1's scores, per sample size and level.
 - `assets/worldmap.png`: the map above.
 
 {columns_table()}
@@ -246,9 +426,10 @@ The last `FINAL:` line is read. Names not in the list are dropped (kept in `inva
 ## Limitations
 
 - The truth comes from a modelled habitat map, not from the sentence. A sentence about a hotel may sit in a forest polygon.
-- One prompt, no examples, no tuning.
+- Experiment 1 uses one prompt, no examples and no tuning.
 - Source texts keep their own licences (ODbL, CC-BY-SA 4.0 and others).
 
 Code: [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment).
 """
-    return HEADER + body
+    configs = (KNN_CONFIGS if knn else "") + (PLACE_CONFIGS if places else "")
+    return front_matter(BASE_CONFIGS + configs) + body

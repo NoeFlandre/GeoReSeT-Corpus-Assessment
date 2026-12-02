@@ -4,9 +4,9 @@
 # the logs, the packed environment and the model, so jobs copy from their own
 # site's NFS only (about 22 GB per home, under the 25 GB quota).
 
-ROOT="$HOME/gr-eval"
-SITES="nancy grenoble rennes sophia"
-HOME_SITE=nancy
+source "$(dirname "${BASH_SOURCE[0]}")/sites.sh"
+# The pool root under the home folder: gr-eval by default, another one with GR_ROOT.
+ROOT="$HOME/${GR_ROOT:-gr-eval}"
 UV_VERSION=0.11.32
 
 # unpack_env <folder>: unpack the shared Python environment into a node folder.

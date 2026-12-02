@@ -2,7 +2,12 @@ import json
 from pathlib import Path
 
 from georeset_corpus_assessment.controller import Job
-from georeset_corpus_assessment.g5k import CommandError, Grid, apply_items
+from georeset_corpus_assessment.g5k import (
+    CommandError,
+    Grid,
+    apply_items,
+    home_relative,
+)
 
 
 class FakeRunner:
@@ -65,3 +70,14 @@ def test_cancel_collect_and_item_moves_build_commands(tmp_path: Path) -> None:
     ]
     assert runner.commands[2][2].endswith("enqueue 4,5")
     assert len(runner.commands) == 3
+
+
+def test_workers_of_a_pool_root_read_that_root() -> None:
+    accepted = FakeRunner({"oarsub": "OAR_JOB_ID=12"})
+    assert Grid(accepted, root="gr-eval-no").submit("rennes", "abacus27")
+    command = accepted.commands[0][2]
+    assert "GR_ROOT=gr-eval-no bash gr-eval-no/code/scripts/g5k/worker.sh" in command
+
+
+def test_home_relative_gives_the_root_the_sites_use() -> None:
+    assert home_relative(Path("/home/u/gr-eval-no"), Path("/home/u")) == "gr-eval-no"

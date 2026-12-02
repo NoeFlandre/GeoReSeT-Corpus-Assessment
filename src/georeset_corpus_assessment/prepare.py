@@ -15,18 +15,24 @@ SENTENCE_COLUMNS = [
     "id",
     "text",
     "translation",
-    "landuse",
     "polygon_ids",
     "region",
     "lat",
     "lon",
 ]
 LABEL_COLUMNS = ["polygon_id", "eunis_code", "eunis_shares"]
+DECISION_COLUMNS = ["id", "decision"]
 
 
-def build_pool(sentences: pl.DataFrame, labels: pl.DataFrame) -> pl.DataFrame:
-    """Return the evaluation pool: selected sentences with gold codes and cells."""
-    return add_cells(attach_gold(select_sentences(sentences), compact_labels(labels)))
+def build_pool(
+    sentences: pl.DataFrame, labels: pl.DataFrame, landuse: pl.DataFrame
+) -> pl.DataFrame:
+    """Return the evaluation pool: selected sentences with gold codes and cells.
+
+    ``landuse`` holds the ids of the land-use sentences (see ``landuse_ids``).
+    """
+    selected = select_sentences(sentences, landuse)
+    return add_cells(attach_gold(selected, compact_labels(labels)))
 
 
 def select_part(files: list[str], part: int, parts: int) -> list[str]:

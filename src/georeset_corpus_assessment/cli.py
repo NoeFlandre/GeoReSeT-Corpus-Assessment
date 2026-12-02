@@ -1,8 +1,12 @@
 """Command-line entry point. Every command runs inside an OAR job on Grid'5000.
 
-- ``prepare``: build the sentence order and the legend (CPU job, once).
+- ``prepare``: build the pool, the sentence order and the legend (CPU job, once).
 - ``work``: answer queued items on one GPU (worker job).
 - ``control``: run the controller loop until every item is done (CPU job).
+- ``knn-vectors``: keep the corpus embeddings of the pool sentences (CPU job).
+- ``knn``: experiment 2, split by region, search neighbours on one GPU, vote and score.
+- ``knn-places``: experiment 3, the same per place (all its sentences pooled).
+- ``fetch``: download the published LLM results, to rebuild the card from them.
 - ``finalize``: score the results and write the dataset card.
 - ``publish``: push results, metrics and card to the Hub in one commit.
 """
@@ -17,18 +21,33 @@ import time
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import polars as pl
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import HfApi, hf_hub_download, snapshot_download
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.card import KnnResults, PlaceResults
+from georeset_corpus_assessment.comparison import Variant, render_comparison
 from georeset_corpus_assessment.control import Setup, cycle
 from georeset_corpus_assessment.controller import dump_memory, load_memory
 from georeset_corpus_assessment.engine import max_num_seqs
-from georeset_corpus_assessment.g5k import CommandError, Grid
-from georeset_corpus_assessment.legend import load_legend
+from georeset_corpus_assessment.g5k import CommandError, Grid, home_relative
+from georeset_corpus_assessment.knn import (
+    TEST_SHARE,
+    Sets,
+    build_sets,
+    choose_test_area,
+    fill_by_text,
+    run_knn,
+    with_parent,
+)
+from georeset_corpus_assessment.legend import Legend, load_legend
 from georeset_corpus_assessment.pipeline import RunConfig
+from georeset_corpus_assessment.places import run_places
+from georeset_corpus_assessment.pool import landuse_ids
 from georeset_corpus_assessment.prepare import (
+    DECISION_COLUMNS,
     LABEL_COLUMNS,
     SENTENCE_COLUMNS,
     build_pool,
@@ -36,12 +55,27 @@ from georeset_corpus_assessment.prepare import (
     merge_pool_parts,
     select_part,
 )
-from georeset_corpus_assessment.publish import CardInputs, finalize, operations
+from georeset_corpus_assessment.publish import (
+    CardInputs,
+    comparison_operations,
+    finalize,
+    legacy_deletions,
+    operations,
+    variant_prefix,
+)
 from georeset_corpus_assessment.sampling import round_robin
+from georeset_corpus_assessment.scoring import Summary
+from georeset_corpus_assessment.search import GpuNearest
 from georeset_corpus_assessment.worker import Limits, WorkerJob, claim_count, work
 from georeset_corpus_assessment.worldmap import load_land
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 CYCLE_SECONDS = 60
+KNN_DIR = "knn"
+PLACES_DIR = "knn_places"
+POOL_COLUMNS = ["id", "text", "cell", "polygon_id", "gold_codes"]
 STOP_BEFORE_END_MINUTES = 20
 IDLE_MINUTES = 10
 
@@ -60,6 +94,15 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     prepare_cmd = commands.add_parser("prepare", help="Build the order and legend")
     prepare_cmd.add_argument("--root", type=Path, required=True)
     prepare_cmd.add_argument("--parts", type=int, default=16)
+    prepare_cmd.add_argument(
+        "--landuse", choices=settings.LANDUSE_CHOICES, default="yes"
+    )
+    prepare_cmd.add_argument(
+        "--round",
+        choices=tuple(settings.LABELLING_ROUNDS),
+        default=settings.DEFAULT_ROUND,
+        help="The labelling round whose land-use decisions pick the sentences",
+    )
     prepare_cmd.set_defaults(handler=_prepare)
 
     work_cmd = commands.add_parser("work", help="Answer queued items on one GPU")
@@ -76,13 +119,37 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     control_cmd.add_argument("--hours", type=float, required=True)
     control_cmd.set_defaults(handler=_control)
 
+    vectors_cmd = commands.add_parser("knn-vectors", help="Keep the pool's vectors")
+    vectors_cmd.add_argument("--root", type=Path, required=True)
+    vectors_cmd.set_defaults(handler=_knn_vectors)
+
+    knn_cmd = commands.add_parser("knn", help="Run the KNN evaluation on one GPU")
+    knn_cmd.add_argument("--root", type=Path, required=True)
+    knn_cmd.set_defaults(handler=_knn)
+
+    places_cmd = commands.add_parser(
+        "knn-places", help="Run the per-place KNN on one GPU"
+    )
+    places_cmd.add_argument("--root", type=Path, required=True)
+    places_cmd.set_defaults(handler=_knn_places)
+
+    fetch_cmd = commands.add_parser("fetch", help="Download the published results")
+    fetch_cmd.add_argument("--root", type=Path, required=True)
+    fetch_cmd.set_defaults(handler=_fetch)
+
     finalize_cmd = commands.add_parser("finalize", help="Score and write the card")
     finalize_cmd.add_argument("--root", type=Path, required=True)
     finalize_cmd.set_defaults(handler=_finalize)
 
-    publish_cmd = commands.add_parser("publish", help="Upload results to the Hub")
+    publish_cmd = commands.add_parser("publish", help="Upload one pool to the Hub")
     publish_cmd.add_argument("--root", type=Path, required=True)
     publish_cmd.set_defaults(handler=_publish)
+
+    comparison_cmd = commands.add_parser(
+        "publish-comparison", help="Upload both pools and the comparison, one commit"
+    )
+    comparison_cmd.add_argument("--roots", type=Path, nargs="+", required=True)
+    comparison_cmd.set_defaults(handler=_publish_comparison)
     return parser
 
 
@@ -116,7 +183,9 @@ def _read_source(
 
 
 def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
-    labels = _read_source(_source_files("polygons_labels_shares/"), LABEL_COLUMNS)
+    labels = _read_source(_source_files("polygons/eunis/"), LABEL_COLUMNS)
+    decisions = _read_source([settings.LABELLING_ROUNDS[args.round]], DECISION_COLUMNS)
+    landuse = landuse_ids(decisions, args.landuse)
     sentence_files = _source_files("data/")
     parts = [
         build_pool(
@@ -124,6 +193,7 @@ def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
                 select_part(sentence_files, part, args.parts), SENTENCE_COLUMNS
             ),
             labels,
+            landuse,
         )
         for part in range(args.parts)
     ]
@@ -131,7 +201,10 @@ def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
     order = round_robin(pool, settings.SEED).head(settings.LIMIT)
     args.root.mkdir(parents=True, exist_ok=True)
     order.write_parquet(args.root / "order.parquet")
-    (args.root / "pool.json").write_text(json.dumps({"sentences": pool.height}))
+    pool.select(POOL_COLUMNS).write_parquet(args.root / "pool.parquet")
+    (args.root / "variant.json").write_text(
+        json.dumps({"landuse": args.landuse, "round": args.round}), encoding="utf-8"
+    )
     legend_csv = args.root / "eunis_legend_detailed.csv"
     urllib.request.urlretrieve(settings.LEGEND_URL, legend_csv)  # noqa: S310
     legend_table_from_csv(legend_csv).write_parquet(args.root / "legend.parquet")
@@ -190,14 +263,14 @@ def _control(args: argparse.Namespace) -> None:  # pragma: no cover
         clusters=settings.CLUSTERS,
     )
     setup.results.mkdir(parents=True, exist_ok=True)
-    grid = Grid(run=_run)
+    grid = Grid(run=_run, root=home_relative(args.root, Path.home()))
     memory_file = args.root / "controller.json"
     stop_at = time.monotonic() + args.hours * 3600
     while time.monotonic() < stop_at:
         memory = load_memory(memory_file.read_text() if memory_file.exists() else "")
         report = cycle(grid, setup, memory, datetime.now().astimezone())
         _write_atomic(memory_file, dump_memory(memory))
-        _write_atomic(args.root / "status.json", _json(report))
+        _write_atomic(args.root / "status.json", json.dumps(report, indent=1))
         if report["finished"]:
             _finalize(args)
             _publish(args)
@@ -206,35 +279,198 @@ def _control(args: argparse.Namespace) -> None:  # pragma: no cover
         time.sleep(CYCLE_SECONDS)
 
 
-def _json(report: dict[str, object]) -> str:  # pragma: no cover
-    return json.dumps(report, indent=1)
-
-
 def _write_atomic(path: Path, text: str) -> None:  # pragma: no cover
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(text, encoding="utf-8")
     temporary.replace(path)
 
 
+def _knn_vectors(args: argparse.Namespace) -> None:  # pragma: no cover
+    pool = pl.read_parquet(args.root / "pool.parquet", columns=["id", "text"])
+    wanted = pool["id"].implode()
+    kept = [
+        _read_source([name], ["id", "vector"]).filter(pl.col("id").is_in(wanted))
+        for name in _source_files("embeddings/")
+    ]
+    fill_by_text(pool, pl.concat(kept)).write_parquet(args.root / "vectors.parquet")
+
+
+def _sets(root: Path, legend: Legend) -> Sets:  # pragma: no cover
+    pool = pl.read_parquet(root / "pool.parquet")
+    parents = with_parent(pool)["parent"].to_list()
+    return build_sets(
+        pool,
+        pl.read_parquet(root / "order.parquet"),
+        pl.read_parquet(root / "vectors.parquet"),
+        legend=legend,
+        area=choose_test_area(parents, settings.SEED, TEST_SHARE),
+    )
+
+
+def _write(
+    folder: Path, tables: dict[str, pl.DataFrame], summary: dict
+) -> None:  # pragma: no cover
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, table in tables.items():
+        table.write_parquet(folder / f"{name}.parquet")
+    (folder / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(summary, tables["metrics"], sep="\n")  # noqa: T201
+
+
+def _knn(args: argparse.Namespace) -> None:  # pragma: no cover
+    legend = load_legend(pl.read_parquet(args.root / "legend.parquet"))
+    sets = _sets(args.root, legend)
+    report = run_knn(sets, legend=legend, nearest=GpuNearest())
+    tables = {
+        "predictions": report.predictions,
+        "neighbours": report.neighbours,
+        "metrics": report.metrics,
+        "regions": sets.regions,
+    }
+    _write(args.root / KNN_DIR, tables, sets.summary)
+
+
+def _knn_places(args: argparse.Namespace) -> None:  # pragma: no cover
+    legend = load_legend(pl.read_parquet(args.root / "legend.parquet"))
+    report = run_places(_sets(args.root, legend), legend=legend, nearest=GpuNearest())
+    tables = {"predictions": report.predictions, "metrics": report.metrics}
+    _write(args.root / PLACES_DIR, tables, report.summary)
+
+
+def _fetch(args: argparse.Namespace) -> None:  # pragma: no cover
+    snapshot_download(
+        settings.RESULTS_DATASET,
+        repo_type="dataset",
+        allow_patterns=["data/*.parquet"],
+        local_dir=args.root / "published",
+    )
+    (args.root / "published" / "data").rename(args.root / "results")
+
+
 def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
     legend = load_legend(pl.read_parquet(args.root / "legend.parquet"))
-    pool = json.loads((args.root / "pool.json").read_text())["sentences"]
-    inputs = CardInputs(legend, load_land(), pool)
+    pool = pl.scan_parquet(args.root / "pool.parquet").select(pl.len()).collect().item()
+    knn, places = _knn_and_places(args.root)
+    inputs = CardInputs(
+        legend,
+        load_land(),
+        pool,
+        landuse=_landuse(args.root),
+        knn=knn,
+        places=places,
+        labelling_round=_round(args.root),
+    )
     metrics = finalize(args.root / "results", args.root / "final", inputs)
     print(metrics)  # noqa: T201
 
 
-def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
-    token = (
-        os.environ.get("HF_TOKEN") or (Path.home() / ".hf_token").read_text().strip()
+def _knn_and_places(
+    root: Path,
+) -> tuple[KnnResults | None, PlaceResults | None]:  # pragma: no cover
+    knn, places = root / KNN_DIR, root / PLACES_DIR
+    return (
+        _read(
+            knn, lambda m, s: KnnResults(m, s, pl.read_parquet(knn / "regions.parquet"))
+        ),
+        _read(places, PlaceResults),
     )
-    api = HfApi(token=token)
-    existing = api.list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
-    api.create_commit(
+
+
+def _variant_record(root: Path) -> dict:  # pragma: no cover
+    return json.loads((root / "variant.json").read_text(encoding="utf-8"))
+
+
+def _landuse(root: Path) -> str:  # pragma: no cover
+    return _variant_record(root)["landuse"]
+
+
+def _round(root: Path) -> str:  # pragma: no cover
+    # Roots made before the rounds were recorded are from the default round.
+    return _variant_record(root).get("round", settings.DEFAULT_ROUND)
+
+
+def _variant(root: Path) -> Variant:  # pragma: no cover
+    record = json.loads((root / "final" / "summary.json").read_text(encoding="utf-8"))
+    knn, places = _knn_and_places(root)
+    return Variant(
+        landuse=record["landuse"],
+        metrics=pl.read_parquet(root / "final" / "metrics.parquet"),
+        summary=Summary(**record["summary"]),
+        pool=record["pool"],
+        knn=knn,
+        places=places,
+        labelling_round=record.get("labelling_round", settings.DEFAULT_ROUND),
+    )
+
+
+def _read[T](
+    folder: Path, make: Callable[[pl.DataFrame, dict], T]
+) -> T | None:  # pragma: no cover
+    if not (folder / "metrics.parquet").exists():
+        return None
+    summary = json.loads((folder / "summary.json").read_text())
+    return make(pl.read_parquet(folder / "metrics.parquet"), summary)
+
+
+def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
+    landuse, labelling_round = _landuse(args.root), _round(args.root)
+    _commit(
+        operations(
+            args.root / "results",
+            args.root / "final",
+            _experiment_folders(args.root),
+            prefix=variant_prefix(landuse, labelling_round),
+        ),
+        f"Publish the land use = {landuse} pool labelled by {labelling_round}",
+    )
+
+
+def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
+    # Default-round yes and no pools are required; another round's yes pool is optional.
+    variants: dict[tuple[str, str], Variant] = {}
+    uploads = []
+    for root in args.roots:
+        variant = _variant(root)
+        variants[(variant.labelling_round, variant.landuse)] = variant
+        uploads += operations(
+            root / "results",
+            root / "final",
+            _experiment_folders(root),
+            prefix=variant_prefix(variant.landuse, variant.labelling_round),
+        )
+    default = settings.DEFAULT_ROUND
+    other = next(
+        (
+            v
+            for (rnd, landuse), v in variants.items()
+            if rnd != default and landuse == "yes"
+        ),
+        None,
+    )
+    readme = render_comparison(
+        variants[(default, "yes")], variants[(default, "no")], other
+    )
+    existing = HfApi().list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
+    _commit(
+        [*uploads, *comparison_operations(readme), *legacy_deletions(existing)],
+        "Publish the land-use pools, the labelling comparison and the comparison card",
+    )
+
+
+def _experiment_folders(root: Path) -> list[Path]:  # pragma: no cover
+    return [folder for folder in (root / KNN_DIR, root / PLACES_DIR) if folder.is_dir()]
+
+
+def _token() -> str:  # pragma: no cover
+    return os.environ.get("HF_TOKEN") or (Path.home() / ".hf_token").read_text().strip()
+
+
+def _commit(commit_operations: list, message: str) -> None:  # pragma: no cover
+    HfApi(token=_token()).create_commit(
         settings.RESULTS_DATASET,
         repo_type="dataset",
-        operations=operations(args.root / "results", args.root / "final", existing),
-        commit_message=f"Replace earlier runs with the {settings.LIMIT:,}-sentence run",
+        operations=commit_operations,
+        commit_message=message,
     )
 
 

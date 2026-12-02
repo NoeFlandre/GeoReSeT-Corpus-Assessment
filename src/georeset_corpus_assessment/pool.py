@@ -9,19 +9,30 @@ GOLD_MIN_SHARE = 0.1
 H3_RESOLUTION = 5
 
 
-def select_sentences(sentences: pl.DataFrame) -> pl.DataFrame:
-    """Keep original English sentences flagged as land use, linked to one polygon."""
-    return sentences.filter(
-        (pl.col("translation") == "original")
-        & pl.col("landuse")
-        & (pl.col("polygon_ids").list.len() == 1),
-    ).select(
-        "id",
-        "text",
-        "region",
-        "lat",
-        "lon",
-        pl.col("polygon_ids").list.first().alias("polygon_id"),
+def landuse_ids(decisions: pl.DataFrame, decision: str) -> pl.DataFrame:
+    """Return the ids that the labelling round gave this decision (yes or no)."""
+    return decisions.filter(pl.col("decision") == decision).select("id")
+
+
+def select_sentences(sentences: pl.DataFrame, landuse: pl.DataFrame) -> pl.DataFrame:
+    """Keep original English land-use sentences linked to exactly one polygon.
+
+    ``landuse`` holds the ids of the land-use sentences (see ``landuse_ids``).
+    """
+    return (
+        sentences.join(landuse, on="id", how="semi")
+        .filter(
+            (pl.col("translation") == "original")
+            & (pl.col("polygon_ids").list.len() == 1),
+        )
+        .select(
+            "id",
+            "text",
+            "region",
+            "lat",
+            "lon",
+            pl.col("polygon_ids").list.first().alias("polygon_id"),
+        )
     )
 
 

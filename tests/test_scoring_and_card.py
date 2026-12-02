@@ -10,7 +10,7 @@ from georeset_corpus_assessment.card import (
     results_table,
 )
 from georeset_corpus_assessment.legend import Legend
-from georeset_corpus_assessment.pipeline import RESULT_SCHEMA, Generation, build_rows
+from georeset_corpus_assessment.pipeline import RESULT_SCHEMA
 from georeset_corpus_assessment.publish import (
     CardInputs,
     finalize,
@@ -22,18 +22,7 @@ from georeset_corpus_assessment.scoring import (
     score_prefixes,
     summarize,
 )
-from support import CONFIG, make_order
-
-RINGS = [[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 0.0)]]
-
-
-def results(legend: Legend) -> pl.DataFrame:
-    answers = [
-        Generation("FINAL: MA211", "stop"),
-        Generation("x", "length"),
-        Generation("nothing", "stop"),
-    ]
-    return build_rows(make_order(3), answers, legend, CONFIG, created_at="t")
+from support import RINGS, full_card, knn_results, make_results, place_results
 
 
 def test_most_frequent_gold_breaks_ties_by_name() -> None:
@@ -42,7 +31,7 @@ def test_most_frequent_gold_breaks_ties_by_name() -> None:
 
 
 def test_score_prefixes_skips_prefixes_the_run_does_not_cover(legend: Legend) -> None:
-    metrics = score_prefixes(results(legend), legend, prefixes=(1, 3, 5))
+    metrics = score_prefixes(make_results(legend), legend, prefixes=(1, 3, 5))
     assert sorted(set(metrics["prefix"].to_list())) == [1, 3]
     full = metrics.filter((pl.col("prefix") == 3) & (pl.col("level") == 3)).row(
         0, named=True
@@ -54,7 +43,7 @@ def test_score_prefixes_skips_prefixes_the_run_does_not_cover(legend: Legend) ->
 
 
 def test_summary_counts_truncation_and_labels(legend: Legend) -> None:
-    summary = summarize(results(legend))
+    summary = summarize(make_results(legend))
     assert (summary.sentences, summary.truncated) == (3, 1)
     assert summary.gold_per_sentence == 1.0
     assert summary.predicted_per_sentence == 1 / 3
@@ -62,13 +51,13 @@ def test_summary_counts_truncation_and_labels(legend: Legend) -> None:
 
 
 def test_card_explains_task_prompt_results_and_columns(legend: Legend) -> None:
-    rows = results(legend)
+    rows = make_results(legend)
     metrics = score_prefixes(rows, legend, prefixes=(1, 3))
     card = render(metrics, summarize(rows), legend, pool=10)
     assert card.startswith("---\n")
     assert "config_name: predictions" in card
     assert "Scores on the first 1 sentences are in `metrics.parquet`." in card
-    assert "| Classes the model can choose from | 3 |" in card
+    assert "answers use the 3 most detailed classes" in card
     assert "1 level-3 classes (for example `MA211` Saltmarsh)" in card
     assert "`URBAN`, `MA22`" in card
     assert "at level 1, `MA211` counts as `MA2`" in card
@@ -97,27 +86,80 @@ def test_level_counts_follow_the_tree(legend: Legend) -> None:
     assert level_counts(legend) == {1: 2, 2: 2, 3: 1}
 
 
-def test_finalize_and_operations_replace_the_old_runs(
+def test_card_adds_the_knn_section_only_with_knn_results(legend: Legend) -> None:
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(3,))
+    plain = render(metrics, summarize(rows), legend, pool=10)
+    assert "Experiment 2" not in plain
+    assert "knn_predictions" not in plain
+    card = render(metrics, summarize(rows), legend, pool=10, knn=knn_results())
+    assert "config_name: knn_predictions" in card
+    assert "## Experiment 2: nearest neighbours per sentence" in card
+    assert "Experiment 3" not in card
+    assert "1 of 5 hexagons" in card
+    assert "1,500 pool sentences" in card
+    assert "3 more have no stored embedding" in card
+    assert "| 5 | 0.100 | 0.200 | 0.300 | 0.010 | 0.020 | 0.030 |" in card
+    assert "| Always `URBAN` | 0.300 | 0.300 | 0.300 | 0.030 | 0.030 | 0.030 |" in card
+
+
+def test_finalize_and_operations_publish_data_metrics_card_and_map(
     tmp_path: Path, legend: Legend
 ) -> None:
     out_dir = tmp_path / "results"
     out_dir.mkdir()
-    results(legend).write_parquet(out_dir / "item-00000.parquet")
+    make_results(legend).write_parquet(out_dir / "item-00000.parquet")
     (out_dir / ".item-00001.7.tmp").write_text("")
     final = tmp_path / "final"
-    metrics = finalize(out_dir, final, CardInputs(legend, RINGS, 10), prefixes=(3,))
+    metrics = finalize(
+        out_dir, final, CardInputs(legend, RINGS, 10, landuse="yes"), prefixes=(3,)
+    )
     assert metrics.height == 3
     assert (final / "README.md").exists()
     assert (final / "assets" / "worldmap.png").stat().st_size > 0
     assert [path.name for path in result_files(out_dir)] == ["item-00000.parquet"]
-    ops = operations(
-        out_dir, final, ["georeset-results/shard-00/part-00000.parquet", "README.md"]
-    )
-    paths = [op.path_in_repo for op in ops]
+    paths = [op.path_in_repo for op in operations(out_dir, final)]
     assert paths == [
-        "georeset-results/",
         "data/item-00000.parquet",
         "metrics.parquet",
         "README.md",
         "assets/worldmap.png",
     ]
+
+
+def test_card_adds_the_place_section_with_every_k_and_size_group(
+    legend: Legend,
+) -> None:
+    card = full_card(legend)
+    assert "config_name: knn_places_predictions" in card
+    assert "## Experiment 3: nearest neighbours per place" in card
+    assert "30 test places" in card
+    assert "900 places" in card
+    assert "| 5 | 0.150 | 0.250 | 0.350 |" in card
+    assert "| 2-4 | 20 | 0.110 / 0.310 | 0.150 / 0.350 |" in card
+
+
+def test_finalize_and_operations_publish_the_knn_files(
+    tmp_path: Path, legend: Legend
+) -> None:
+    out_dir = tmp_path / "results"
+    out_dir.mkdir()
+    make_results(legend).write_parquet(out_dir / "item-00000.parquet")
+    knn_dir = tmp_path / "knn"
+    knn_dir.mkdir()
+    (knn_dir / "predictions.parquet").write_text("")
+    final = tmp_path / "final"
+    places_dir = tmp_path / "knn_places"
+    places_dir.mkdir()
+    (places_dir / "metrics.parquet").write_text("")
+    inputs = CardInputs(
+        legend, RINGS, 10, landuse="yes", knn=knn_results(), places=place_results()
+    )
+    finalize(out_dir, final, inputs, prefixes=(3,))
+    assert (final / "assets" / "knn_split.png").stat().st_size > 0
+    assert "Experiment 3" in (final / "README.md").read_text()
+    ops = operations(out_dir, final, [knn_dir, places_dir])
+    paths = [op.path_in_repo for op in ops]
+    assert "knn/predictions.parquet" in paths
+    assert "knn_places/metrics.parquet" in paths
+    assert "assets/knn_split.png" in paths

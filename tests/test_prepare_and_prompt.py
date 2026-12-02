@@ -26,7 +26,6 @@ def test_build_pool_skips_polygons_without_eunis_label() -> None:
             "id": ["a", "b"],
             "text": ["t", "u"],
             "translation": ["original", "original"],
-            "landuse": [True, True],
             "polygon_ids": [["way/1"], ["way/2"]],
             "region": ["r", "r"],
             "lat": [45.0, 45.0],
@@ -41,7 +40,7 @@ def test_build_pool_skips_polygons_without_eunis_label() -> None:
         },
         schema_overrides={"eunis_code": pl.List(pl.Int64)},
     )
-    pool = build_pool(sentences, labels)
+    pool = build_pool(sentences, labels, pl.DataFrame({"id": ["a", "b"]}))
     assert pool["id"].to_list() == ["a"]
     assert pool["gold_codes"].to_list() == [[1101]]
     assert "cell" in pool.columns

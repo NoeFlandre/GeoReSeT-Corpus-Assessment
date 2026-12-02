@@ -6,8 +6,11 @@ Grid'5000; the laptop only edits code, runs `make check` and uses ssh.
 
 ## Pipeline
 
-1. **Pool** (`georeset prepare`): English sentences (`translation = original`)
-   flagged as land use, linked to exactly one polygon that has an EUNIS label.
+1. **Pool** (`georeset prepare --landuse yes|no`): English sentences
+   (`translation = original`) that round `lfm25-dspark-p2fb4856` labels `yes`, or
+   `no` for the second pool (`labels/`), linked to exactly
+   one polygon that has an EUNIS label (`polygons_labels_shares/`). Source:
+   `NoeFlandre/GeoReSeT-Corpus` at `890a7cc`.
    Gold codes are the classes whose share is at least 0.1. Each sentence gets
    its H3 cell at resolution 5, from its coordinates.
 2. **Order** (`round_robin`): seeded round-robin across H3 cells. Every round
@@ -21,8 +24,19 @@ Grid'5000; the laptop only edits code, runs `make check` and uses ssh.
 4. **Score** (`georeset finalize`): micro and macro F1 at levels 1, 2 and 3 on
    the first 1,000, 10,000 and 100,000 positions, against an always-most-frequent
    baseline. A parent class is positive when any of its children is positive.
-5. **Publish** (`georeset publish`): one Hub commit with `data/`, `metrics.parquet`
-   and the card; it deletes the folders of the earlier runs.
+5. **Publish** (`georeset publish`): one Hub folder per pool, `landuse-yes/` or
+   `landuse-no/`, with `data/`, `metrics.parquet`, the maps, the three experiments
+   and the card. `georeset publish-comparison --roots <yes> <no>` adds the root
+   README, the side-by-side comparison, in the same commit, and removes the files
+   the earlier single-pool layout had at the root.
+
+## Land-use comparison
+
+The same run on the two pools, to see whether the labelling changes the
+downstream scores. Only the pool differs: the source, model, prompt, sample size
+and seed, the KNN split and vote are identical. Each pool has its own root on
+the sites (`~/gr-eval` for `yes`, `~/gr-eval-no` for `no`); both share the code,
+the environment and the model.
 
 Unparseable or truncated answers count as empty predictions, and the reason is
 recorded.
@@ -69,10 +83,11 @@ idle minutes.
 # Laptop: copy the working tree to every site
 scripts/g5k/deploy.sh <login>
 
-# Nancy frontend: environment, model, order (skipped when already current)
+# Nancy frontend: environment, pool and order; `llm` adds the model and the
+# copies to every site (each step is skipped when already current)
 oarsub -q abaca -p gpu_count=0 -l core=16,walltime=4:00 -n gr-prep \
   -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
-  "bash gr-eval/code/scripts/g5k/prepare.sh"
+  "bash gr-eval/code/scripts/g5k/prepare.sh llm"
 
 # Nancy frontend: start the controller once; it keeps one successor queued
 oarsub -q abaca -p gpu_count=0 -l core=2,walltime=6:00 -n gr-ctl \
@@ -87,3 +102,44 @@ ssh -t -J <login>@access.grid5000.fr <login>@nancy.grid5000.fr \
 The publish step reads the write token from `~/.hf_token` on Nancy (mode 600).
 Only the abaca queue is used, so the daytime rules of the default queue do not
 apply. Check `usagepolicycheck -t` from time to time.
+
+## Nearest-neighbour test
+
+A second test of the corpus, with no language model. Each sentence's H3 cell
+has a resolution-2 parent (about 87,000 km²); a seeded 20% of those parents
+are test regions. Test sentences are the 100,000 LLM-eval sentences inside
+test regions; neighbours are every pool sentence outside them, minus any
+sentence whose text also appears in test. Vectors are the corpus's own
+`harrier-oss-v1-0.6b` embeddings, so nothing is embedded again. A test
+sentence takes every class held by at least half of its k nearest neighbours
+(cosine), or the most held class, for k in 1, 5, 10, 25 and 50; scoring is the
+same as for the LLM.
+
+```bash
+# Nancy frontend, one job after the other (each appends --root gr-eval)
+oarsub -q abaca -p gpu_count=0 -l core=16,walltime=3:00 -n gr-knn-vectors \
+  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
+  "bash gr-eval/code/scripts/g5k/run.sh knn-vectors"
+oarsub -q abaca -l gpu=1,walltime=0:30 -n gr-knn \
+  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
+  "bash gr-eval/code/scripts/g5k/run.sh knn"
+```
+
+## Nearest neighbours per place
+
+Experiment 3 repeats the same split and vote per place: a place is one polygon,
+its vector the re-normalised mean of all its sentences' vectors. Test places are
+the polygons of experiment 2's test sentences, rebuilt from every pool sentence
+they have in the test regions; neighbour places come from the other regions,
+and a test polygon is never a neighbour. Scores are given for all places and by
+sentences per place (1, 2–4, 5–19, 20+), for every k.
+
+```bash
+oarsub -q abaca -l gpu=1,walltime=0:30 -n gr-knn-places \
+  -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err \
+  "bash gr-eval/code/scripts/g5k/run.sh knn-places"
+```
+
+`finalize` and `publish` (also through `run.sh`) add a section, the files and,
+for experiment 2, the split map, for each of `gr-eval/knn` and
+`gr-eval/knn_places` that exists.
