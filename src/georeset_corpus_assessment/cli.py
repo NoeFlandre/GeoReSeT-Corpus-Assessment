@@ -83,7 +83,6 @@ from georeset_corpus_assessment.publish import (
     folder_prefix,
     legacy_deletions,
     operations,
-    quality_operations,
 )
 from georeset_corpus_assessment.quality_hub import (
     DATASETS,
@@ -91,7 +90,6 @@ from georeset_corpus_assessment.quality_hub import (
     report_scores,
     score_dataset,
 )
-from georeset_corpus_assessment.quality_report import quality_section
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
 from georeset_corpus_assessment.search import GpuNearest
@@ -266,9 +264,6 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     )
     comparison_cmd.add_argument(
         "--tag", default="", help="Tag the published commit, for example v1.0"
-    )
-    comparison_cmd.add_argument(
-        "--quality", type=Path, help="Text quality report folder, for its section"
     )
     comparison_cmd.set_defaults(handler=_publish_comparison)
 
@@ -825,16 +820,10 @@ def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
             root / "final", _experiment_folders(root), prefix=variant.prefix
         )
     ]
-    section = (
-        quality_section(pl.read_csv(args.quality / "summary.csv"))
-        if args.quality
-        else ""
-    )
-    audit = quality_operations(args.quality) if args.quality else []
-    readme = render_comparison(variants, args.pending, section)
+    readme = render_comparison(variants, args.pending)
     existing = HfApi().list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
     commit = _commit(
-        [*uploads, *comparison_operations(readme), *audit, *legacy_deletions(existing)],
+        [*uploads, *comparison_operations(readme), *legacy_deletions(existing)],
         "Publish every pool and the root card",
     )
     _tag(commit, args.tag)

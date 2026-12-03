@@ -91,15 +91,11 @@ class Variant:
         return self.folder or variant_prefix(self.landuse, self.labelling_round)
 
 
-def render_comparison(
-    pools: list[Variant],
-    pending: Sequence[str] = (),
-    quality: str = "",
-) -> str:
+def render_comparison(pools: list[Variant], pending: Sequence[str] = ()) -> str:
     """Return the root README: every eval's scores, folders and maps.
 
     ``pending`` lists the runs not published yet, one line each; none hides the
-    section. ``quality`` is the text quality section, or nothing when it is not run.
+    section.
     """
     configs = "".join(configs_for(pool) for pool in pools)
     revision = settings.SOURCE_DATASET_REVISION[:7]
@@ -111,7 +107,7 @@ How well does a language model name the land a text describes? Each text is a se
 ## Results
 
 {results_section(pools)}
-{knn_section(pools)}{quality}{pending_section(pending)}
+{knn_section(pools)}{pending_section(pending)}
 ## Folders
 
 {folders_table(pools)}
