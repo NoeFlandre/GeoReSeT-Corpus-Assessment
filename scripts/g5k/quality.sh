@@ -9,7 +9,8 @@
 #   oarsub -q abaca -p gpu_count=0 -l core=8,walltime=3:00:00 -n gr-quality-corpus \
 #     -O gr-quality/logs/%jobid%.out -E gr-quality/logs/%jobid%.err \
 #     "bash gr-quality/code/scripts/g5k/quality.sh score corpus"
-# The code is copied from ~/gr-quality/code, which only this workstream uses.
+# The code is copied from ~/gr-quality/code, which only this workstream uses. The
+# commands run as modules from the code root, so tools/abaca.py is importable.
 set -euo pipefail
 MODE="${1:?usage: quality.sh test | check | score <dataset> | report}"
 CODE="$HOME/gr-quality/code"
@@ -43,12 +44,12 @@ case "$MODE" in
   score)
     DATASET="${2:?usage: quality.sh score corpus | captions-gemma | captions-lfm}"
     mkdir -p "$HOME/gr-quality/scores"
-    uv run --no-sync georeset-assess quality score \
+    uv run --no-sync python -m georeset_corpus_assessment.cli quality score \
       --dataset "$DATASET" --out "$HOME/gr-quality/scores"
     ;;
   report)
     mkdir -p "$HOME/gr-quality/report"
-    uv run --no-sync georeset-assess quality report \
+    uv run --no-sync python -m georeset_corpus_assessment.cli quality report \
       --scores "$HOME/gr-quality/scores" --out "$HOME/gr-quality/report"
     ;;
   *)
