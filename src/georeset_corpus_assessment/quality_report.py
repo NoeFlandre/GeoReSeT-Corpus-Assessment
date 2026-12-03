@@ -189,3 +189,64 @@ def write_report(scores: pl.DataFrame, out_dir: Path) -> list[Path]:
         summary_path,
     )
     return [summary_path, *render_figures(scores, out_dir)]
+
+
+_CARD_COLUMNS = (
+    ("words", "Words", "{:.0f}"),
+    ("sentences", "Sentences", "{:.0f}"),
+    ("mtld", "MTLD", "{:.0f}"),
+    ("duplicate_trigram_fraction", "Repeated 3-grams", "{:.3f}"),
+    ("language_confidence", "Language confidence", "{:.3f}"),
+)
+_INTRO = (
+    "Reference-free checks of the texts themselves, on up to 3,000 texts per source "
+    "and language: word and sentence counts, MTLD, the share of characters in "
+    "repeated word 3-grams, and the GlotLID confidence of the labelled language. "
+    "The table gives medians by dataset and source. The full summary is in "
+    "[`quality/summary.csv`](quality/summary.csv)."
+)
+_BOXPLOT_NOTE = (
+    "Each boxplot covers one metric. Boxes are grouped by dataset and source and "
+    "coloured by language: the eight most frequent languages, and the rest in grey."
+)
+
+
+def _table(summary: pl.DataFrame) -> str:
+    """Return the markdown table: one row per dataset and source, medians per metric."""
+    sources = summary.filter(pl.col("dimension") == "source")
+    medians = {
+        (row["dataset"], row["group"], row["metric"]): row["median"]
+        for row in sources.iter_rows(named=True)
+    }
+    header = ["Dataset", "Source", "Texts", *(label for _, label, _ in _CARD_COLUMNS)]
+    lines = [
+        "| " + " | ".join(header) + " |",
+        "|" + "---|" * 2 + "---:|" * (len(header) - 2),
+    ]
+    counts = sources.filter(pl.col("metric") == "language_confidence").sort(
+        ["dataset", "group"]
+    )
+    for row in counts.iter_rows(named=True):
+        dataset, source = row["dataset"], row["group"]
+        values = [
+            dataset,
+            source,
+            f"{row['n']:,}",
+            *(
+                fmt.format(medians[(dataset, source, metric)])
+                for metric, _, fmt in _CARD_COLUMNS
+            ),
+        ]
+        lines.append("| " + " | ".join(values) + " |")
+    return "\n".join(lines)
+
+
+def quality_section(summary: pl.DataFrame) -> str:
+    """Return the card section of the text quality audit, from its summary table."""
+    figures = "\n".join(
+        f"![Boxplots of {label.lower()} by dataset and source]"
+        f"(quality/boxplot-{metric}.png)"
+        for metric, label, _ in _CARD_COLUMNS
+    )
+    parts = ["## Text quality", _INTRO, _table(summary), figures, _BOXPLOT_NOTE]
+    return "\n\n".join(parts) + "\n\n"

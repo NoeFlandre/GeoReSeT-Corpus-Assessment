@@ -5,6 +5,7 @@
 #   check             make check on a copy of the code (lint, types, tests at 100%, CRAP, docs)
 #   score <dataset>   score one stratified sample: corpus, captions-gemma or captions-lfm
 #   report            summary table and boxplots of every scores file in gr-quality/scores
+#   card              put the summary table and boxplots into the live root card, in one commit
 # Submit from a frontend, one job per mode, for example:
 #   oarsub -q abaca -p gpu_count=0 -l core=8,walltime=3:00:00 -n gr-quality-corpus \
 #     -O gr-quality/logs/%jobid%.out -E gr-quality/logs/%jobid%.err \
@@ -51,6 +52,10 @@ case "$MODE" in
     mkdir -p "$HOME/gr-quality/report"
     uv run --no-sync python -m georeset_corpus_assessment.cli quality report \
       --scores "$HOME/gr-quality/scores" --out "$HOME/gr-quality/report"
+    ;;
+  card)
+    uv run --no-sync python -m georeset_corpus_assessment.cli quality card \
+      --report "$HOME/gr-quality/report"
     ;;
   *)
     echo "unknown mode: $MODE" >&2

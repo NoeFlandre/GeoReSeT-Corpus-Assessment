@@ -48,6 +48,7 @@ KEPT_AT_ROOT = ("README.md", ".gitattributes")
 WORLDCOVER_FOLDER = "worldcover-"
 VARIANT_FOLDER = "landuse-"
 PHOTO_FOLDER = "photos-"
+QUALITY_FOLDER = "quality/"
 # Every pool folder names the model that labelled its sentences.
 ROUND_FOLDERS = {settings.DEFAULT_ROUND: "lfm", "gemma4-e4b-p2fb4856": "gemma"}
 # Folders of earlier names, removed by the next publish of the comparison.
@@ -188,12 +189,22 @@ def _is_legacy(path: str) -> bool:
         return True
     if path in KEPT_AT_ROOT:
         return False
-    return not path.startswith((VARIANT_FOLDER, PHOTO_FOLDER, WORLDCOVER_FOLDER))
+    return not path.startswith(
+        (VARIANT_FOLDER, PHOTO_FOLDER, WORLDCOVER_FOLDER, QUALITY_FOLDER)
+    )
 
 
 def comparison_operations(readme: str) -> list[CommitOperationAdd]:
     """Return the root README, the comparison card of the two pools."""
     return [CommitOperationAdd("README.md", readme.encode("utf-8"))]
+
+
+def quality_operations(report: Path) -> list[CommitOperationAdd]:
+    """Return the text quality audit's summary and boxplots, under ``quality/``."""
+    files = [report / "summary.csv", *sorted(report.glob("boxplot-*.png"))]
+    return [
+        CommitOperationAdd(f"{QUALITY_FOLDER}{path.name}", str(path)) for path in files
+    ]
 
 
 def _made(out: Path, prefix: str) -> list[CommitOperationAdd]:

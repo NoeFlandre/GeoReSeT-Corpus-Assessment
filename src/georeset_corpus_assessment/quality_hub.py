@@ -12,12 +12,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 import polars as pl
-from huggingface_hub import hf_hub_download, snapshot_download
+from huggingface_hub import (
+    CommitOperationAdd,
+    HfApi,
+    hf_hub_download,
+    snapshot_download,
+)
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.comparison import splice_quality
 from georeset_corpus_assessment.photos import CAPTIONERS
+from georeset_corpus_assessment.publish import quality_operations
 from georeset_corpus_assessment.quality import CELLS, score_texts, stratified_head
-from georeset_corpus_assessment.quality_report import write_report
+from georeset_corpus_assessment.quality_report import quality_section, write_report
 from tools.abaca import with_backoff
 
 if TYPE_CHECKING:
@@ -159,3 +166,30 @@ def report_scores(scores_dir: Path, out_dir: Path) -> list[Path]:  # pragma: no 
     """Build the summary table and boxplots from every scores file in a folder."""
     files = sorted(scores_dir.glob("scores-*.parquet"))
     return write_report(pl.concat([pl.read_parquet(path) for path in files]), out_dir)
+
+
+def publish_quality_card(report: Path) -> str:  # pragma: no cover
+    """Put the text quality section into the live root card, with its figures.
+
+    The rest of the card is kept as it is, and the commit is refused if the card has
+    moved since it was read.
+    """
+    api = HfApi()
+    head = api.repo_info(settings.RESULTS_DATASET, repo_type="dataset").sha
+    readme = Path(
+        hf_hub_download(
+            settings.RESULTS_DATASET, "README.md", repo_type="dataset", revision=head
+        )
+    ).read_text(encoding="utf-8")
+    card = splice_quality(readme, quality_section(pl.read_csv(report / "summary.csv")))
+    info = api.create_commit(
+        settings.RESULTS_DATASET,
+        repo_type="dataset",
+        operations=[
+            CommitOperationAdd("README.md", card.encode("utf-8")),
+            *quality_operations(report),
+        ],
+        commit_message="Add the text quality audit to the root card",
+        parent_commit=head,
+    )
+    return info.oid

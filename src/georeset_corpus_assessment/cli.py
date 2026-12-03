@@ -83,12 +83,15 @@ from georeset_corpus_assessment.publish import (
     folder_prefix,
     legacy_deletions,
     operations,
+    quality_operations,
 )
 from georeset_corpus_assessment.quality_hub import (
     DATASETS,
+    publish_quality_card,
     report_scores,
     score_dataset,
 )
+from georeset_corpus_assessment.quality_report import quality_section
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
 from georeset_corpus_assessment.search import GpuNearest
@@ -264,6 +267,9 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     comparison_cmd.add_argument(
         "--tag", default="", help="Tag the published commit, for example v1.0"
     )
+    comparison_cmd.add_argument(
+        "--quality", type=Path, help="Text quality report folder, for its section"
+    )
     comparison_cmd.set_defaults(handler=_publish_comparison)
 
     _add_quality_commands(commands)
@@ -283,6 +289,11 @@ def _add_quality_commands(  # pragma: no cover
     report_cmd.add_argument("--scores", type=Path, required=True)
     report_cmd.add_argument("--out", type=Path, required=True)
     report_cmd.set_defaults(handler=_quality_report)
+    card_cmd = quality_commands.add_parser(
+        "card", help="Add the audit to the live root card, with its figures"
+    )
+    card_cmd.add_argument("--report", type=Path, required=True)
+    card_cmd.set_defaults(handler=_quality_card)
 
 
 def _quality_score(args: argparse.Namespace) -> None:  # pragma: no cover
@@ -291,6 +302,10 @@ def _quality_score(args: argparse.Namespace) -> None:  # pragma: no cover
 
 def _quality_report(args: argparse.Namespace) -> None:  # pragma: no cover
     report_scores(args.scores, args.out)
+
+
+def _quality_card(args: argparse.Namespace) -> None:  # pragma: no cover
+    publish_quality_card(args.report)
 
 
 def _source_files(
@@ -810,10 +825,16 @@ def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
             root / "final", _experiment_folders(root), prefix=variant.prefix
         )
     ]
-    readme = render_comparison(variants, args.pending)
+    section = (
+        quality_section(pl.read_csv(args.quality / "summary.csv"))
+        if args.quality
+        else ""
+    )
+    audit = quality_operations(args.quality) if args.quality else []
+    readme = render_comparison(variants, args.pending, section)
     existing = HfApi().list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
     commit = _commit(
-        [*uploads, *comparison_operations(readme), *legacy_deletions(existing)],
+        [*uploads, *comparison_operations(readme), *audit, *legacy_deletions(existing)],
         "Publish every pool and the root card",
     )
     _tag(commit, args.tag)

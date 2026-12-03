@@ -6,6 +6,7 @@ photo captions. Each pool shows its scores, its folder and its maps.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -90,11 +91,15 @@ class Variant:
         return self.folder or variant_prefix(self.landuse, self.labelling_round)
 
 
-def render_comparison(pools: list[Variant], pending: Sequence[str] = ()) -> str:
+def render_comparison(
+    pools: list[Variant],
+    pending: Sequence[str] = (),
+    quality: str = "",
+) -> str:
     """Return the root README: every eval's scores, folders and maps.
 
     ``pending`` lists the runs not published yet, one line each; none hides the
-    section.
+    section. ``quality`` is the text quality section, or nothing when it is not run.
     """
     configs = "".join(configs_for(pool) for pool in pools)
     revision = settings.SOURCE_DATASET_REVISION[:7]
@@ -106,7 +111,7 @@ How well does a language model name the land a text describes? Each text is a se
 ## Results
 
 {results_section(pools)}
-{knn_section(pools)}{pending_section(pending)}
+{knn_section(pools)}{quality}{pending_section(pending)}
 ## Folders
 
 {folders_table(pools)}
@@ -204,6 +209,29 @@ def _knn_row(pool: Variant, knn: KnnResults, places: PlaceResults) -> list[str]:
         f"{per_place['micro_f1'][0]:.3f}",
         f"{best['baseline_micro_f1']:.3f}",
     ]
+
+
+_QUALITY_PENDING = "- **Text quality audit:**"
+
+
+def splice_quality(readme: str, section: str) -> str:
+    """Return a published root card with ``section`` placed before its folders.
+
+    An earlier copy of the section is replaced, and the pending line for the
+    audit is dropped. Every other section of the card is kept as it is.
+    """
+    if "\n## Folders\n" not in readme:
+        message = "the card has no Folders section to splice before"
+        raise ValueError(message)
+    kept = "".join(
+        line
+        for line in readme.splitlines(keepends=True)
+        if not line.startswith(_QUALITY_PENDING)
+    )
+    without_old = re.sub(
+        r"## Text quality\n.*?(?=^## )", "", kept, flags=re.DOTALL | re.MULTILINE
+    )
+    return without_old.replace("## Folders\n", f"{section}## Folders\n", 1)
 
 
 def pending_section(pending: Sequence[str]) -> str:
