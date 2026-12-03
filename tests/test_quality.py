@@ -54,10 +54,9 @@ def test_mtld_counts_an_unfinished_factor_as_a_partial_factor() -> None:
     assert mtld(["a", "a", "a", "b"]) == pytest.approx(4.0)
 
 
-def test_mtld_is_higher_for_varied_wording_than_for_repetition() -> None:
-    varied = tokens("the river bends past quiet meadows and ancient oaks")
-    repeated = tokens("the lake is a lake near the lake and the lake")
-    assert mtld(varied) > mtld(repeated)
+def test_mtld_is_higher_for_more_varied_words() -> None:
+    assert mtld(list("aabbaabb")) == pytest.approx(2.0)
+    assert mtld(list("abcdabcd")) == pytest.approx(8.0)
 
 
 def test_mtld_is_undefined_without_repetition_or_words() -> None:
