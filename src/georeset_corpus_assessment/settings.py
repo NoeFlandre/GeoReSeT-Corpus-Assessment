@@ -49,13 +49,13 @@ LIMIT = 100_000
 ITEM_SIZE = 250
 LEGEND_URL = "https://zenodo.org/records/16985100/files/eunis_legend_detailed.csv"
 
-# Abaca GPU clusters with bfloat16 support (Ampere or newer) and at least 40 GB,
-# room for the 18 GB model and its cache, that accept this account's abaca jobs
-# (the others answer "only besteffort"). Not graffiti (RTX 2080 Ti, no bfloat16)
-# nor grele (torch fails there).
+# Abaca GPU clusters that accept this account's abaca jobs (the others answer "only
+# besteffort") with bfloat16 (Ampere or newer) and room for the 18 GB model: at least
+# 40 GB, except Grenoble's 24 GB L4 (vercors16), where the engine fits fewer
+# sequences. Not graffiti (RTX 2080 Ti), grue (T4) nor grele (torch fails there).
 CLUSTERS: dict[str, tuple[str, ...]] = {
-    "nancy": ("granite", "gres", "gruss", "grat", "grue"),
-    "grenoble": ("vercors17",),
+    "nancy": ("granite", "gres", "gruss", "grat"),
+    "grenoble": ("vercors17", "vercors16"),
     "rennes": ("abacus25", "abacus4"),
     "sophia": ("musa", "esterel41"),
 }
