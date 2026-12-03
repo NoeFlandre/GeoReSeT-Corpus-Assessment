@@ -39,6 +39,7 @@ from georeset_corpus_assessment.control import Setup, cycle
 from georeset_corpus_assessment.controller import dump_memory, load_memory
 from georeset_corpus_assessment.engine import max_num_seqs
 from georeset_corpus_assessment.g5k import CommandError, Grid, home_relative
+from georeset_corpus_assessment.hub import with_backoff
 from georeset_corpus_assessment.knn import (
     TEST_SHARE,
     Sets,
@@ -107,7 +108,6 @@ from georeset_corpus_assessment.worldcover import (
 from georeset_corpus_assessment.worldcover import legend_table as worldcover_legend
 from georeset_corpus_assessment.worldcover import with_gold as with_worldcover_gold
 from georeset_corpus_assessment.worldmap import load_land
-from tools.abaca import with_backoff
 
 if TYPE_CHECKING:
     from collections.abc import Callable

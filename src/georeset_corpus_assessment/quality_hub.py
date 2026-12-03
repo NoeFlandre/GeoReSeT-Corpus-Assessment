@@ -21,6 +21,7 @@ from huggingface_hub import (
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.comparison import splice_quality
+from georeset_corpus_assessment.hub import with_backoff
 from georeset_corpus_assessment.photos import CAPTIONERS
 from georeset_corpus_assessment.publish import (
     quality_operations,
@@ -28,7 +29,6 @@ from georeset_corpus_assessment.publish import (
 )
 from georeset_corpus_assessment.quality import CELLS, score_texts, stratified_head
 from georeset_corpus_assessment.quality_report import quality_section, write_report
-from tools.abaca import with_backoff
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
