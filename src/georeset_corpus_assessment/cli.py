@@ -81,6 +81,7 @@ from georeset_corpus_assessment.publish import (
     folder_prefix,
     legacy_deletions,
     operations,
+    redraw_operations,
 )
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
@@ -246,6 +247,19 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     publish_cmd = commands.add_parser("publish", help="Upload one pool to the Hub")
     publish_cmd.add_argument("--root", type=Path, required=True)
     publish_cmd.set_defaults(handler=_publish)
+
+    redraw_cmd = commands.add_parser(
+        "redraw-maps", help="Redraw every published map, in one commit"
+    )
+    redraw_cmd.add_argument("--snapshot", type=Path, required=True)
+    redraw_cmd.add_argument(
+        "--shapes",
+        nargs="*",
+        default=[],
+        metavar="FOLDER=ROOT",
+        help="The run root whose shapes.parquet holds a folder's polygons",
+    )
+    redraw_cmd.set_defaults(handler=_redraw_maps)
 
     comparison_cmd = commands.add_parser(
         "publish-comparison", help="Upload both pools and the comparison, one commit"
@@ -766,6 +780,21 @@ def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
         ),
         f"Publish the land use = {landuse} pool labelled by {labelling_round}",
     )
+
+
+def _redraw_maps(args: argparse.Namespace) -> None:  # pragma: no cover
+    # One download of the files the maps need, then one commit of every map.
+    snapshot_download(
+        settings.RESULTS_DATASET,
+        repo_type="dataset",
+        allow_patterns=[f"*/{PREDICTIONS}", "*/summary.json", "*/knn/regions.parquet"],
+        local_dir=args.snapshot,
+    )
+    roots = dict(pair.split("=", 1) for pair in args.shapes)
+    shapes = {folder: _shapes(Path(root)) for folder, root in roots.items()}
+    uploads = redraw_operations(args.snapshot, load_land(), shapes)
+    print(f"maps {len(uploads)}")  # noqa: T201
+    _commit(uploads, "Redraw every map in one design, unwrapping the antimeridian")
 
 
 def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover

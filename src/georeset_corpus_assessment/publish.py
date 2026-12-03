@@ -2,7 +2,7 @@
 
 The answers go to ``predictions.parquet`` with ``metrics.parquet``, the maps and the
 README; each experiment folder given (``knn/``, ``knn_places/``) is uploaded under its
-name.
+name. The maps of a folder can also be redrawn alone from its published files.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from georeset_corpus_assessment.workqueue import item_index
 from georeset_corpus_assessment.worldmap import draw, draw_polygons, draw_split
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
     from pathlib import Path
 
     from shapely.geometry.base import BaseGeometry
@@ -43,7 +43,8 @@ PREDICTIONS = "predictions.parquet"
 MAP = "assets/worldmap.png"
 KNN_MAP = "assets/knn_split.png"
 POLYGON_MAP = "assets/polygons.png"
-EXTRAS = (PREDICTIONS, "metrics.parquet", "README.md", "summary.json", MAP)
+SUMMARY = "summary.json"
+EXTRAS = (PREDICTIONS, "metrics.parquet", "README.md", SUMMARY, MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
 WORLDCOVER_FOLDER = "worldcover-"
 VARIANT_FOLDER = "landuse-"
@@ -119,17 +120,8 @@ def finalize(
     out.mkdir(parents=True, exist_ok=True)
     rows.write_parquet(out / PREDICTIONS)
     metrics.write_parquet(out / "metrics.parquet")
-    draw(rows, inputs.rings, out / MAP)
-    if inputs.shapes:
-        draw_polygons(inputs.shapes, inputs.rings, out / POLYGON_MAP)
-    if inputs.knn:
-        regions = inputs.knn.regions
-        draw_split(
-            regions.filter(~pl.col("test"))["parent"].to_list(),
-            regions.filter(pl.col("test"))["parent"].to_list(),
-            inputs.rings,
-            out / KNN_MAP,
-        )
+    regions = inputs.knn.regions if inputs.knn else None
+    draw_maps(rows, out, Maps(inputs.rings, inputs.unit, regions, inputs.shapes))
     card = _card(metrics, summary, inputs)
     (out / "README.md").write_text(card, encoding="utf-8")
     record = {
@@ -144,8 +136,65 @@ def finalize(
         "pool": inputs.pool,
         "summary": asdict(summary),
     }
-    (out / "summary.json").write_text(json.dumps(record, indent=1), encoding="utf-8")
+    (out / SUMMARY).write_text(json.dumps(record, indent=1), encoding="utf-8")
     return metrics
+
+
+@dataclass(frozen=True)
+class Maps:
+    """What a folder's maps need besides its rows: land, unit, regions, places."""
+
+    land: list[Ring]
+    unit: str = "sentence"
+    regions: pl.DataFrame | None = None
+    shapes: Sequence[BaseGeometry] = ()
+
+
+def draw_maps(rows: pl.DataFrame, out: Path, maps: Maps) -> list[Path]:
+    """Draw a folder's maps into ``out``: units, then places and KNN split if any."""
+    drawn = [draw(rows, maps.land, out / MAP, maps.unit)]
+    if maps.shapes:
+        drawn.append(draw_polygons(maps.shapes, maps.land, out / POLYGON_MAP))
+    if maps.regions is not None:
+        test = pl.col("test")
+        drawn.append(
+            draw_split(
+                maps.regions.filter(~test)["parent"].to_list(),
+                maps.regions.filter(test)["parent"].to_list(),
+                maps.land,
+                out / KNN_MAP,
+            )
+        )
+    return drawn
+
+
+def redraw_operations(
+    snapshot: Path,
+    land: list[Ring],
+    shapes: Mapping[str, Sequence[BaseGeometry]],
+) -> list[CommitOperationAdd]:
+    """Redraw the maps of every folder of a dataset snapshot; return their commit.
+
+    Each folder's maps come from its published files: ``predictions.parquet``,
+    ``summary.json`` and ``knn/regions.parquet``. The places map needs the
+    folder's polygons, given in ``shapes`` by folder name.
+    """
+    uploads = []
+    for summary in sorted(snapshot.glob(f"*/{SUMMARY}")):
+        folder = summary.parent
+        regions = folder / "knn" / "regions.parquet"
+        maps = Maps(
+            land,
+            json.loads(summary.read_text(encoding="utf-8")).get("unit", "sentence"),
+            pl.read_parquet(regions) if regions.exists() else None,
+            shapes.get(folder.name, ()),
+        )
+        rows = pl.read_parquet(folder / PREDICTIONS, columns=["cell", "lon", "lat"])
+        uploads += [
+            CommitOperationAdd(path.relative_to(snapshot).as_posix(), str(path))
+            for path in draw_maps(rows, folder, maps)
+        ]
+    return uploads
 
 
 def folder_prefix(record: dict) -> str:

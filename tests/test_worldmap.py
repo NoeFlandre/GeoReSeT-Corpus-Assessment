@@ -4,14 +4,20 @@ import h3
 import polars as pl
 
 from georeset_corpus_assessment.worldmap import (
+    antimeridian_copies,
     bounds,
+    draw,
     draw_polygons,
     draw_split,
+    frame,
     hexagons,
     land_rings,
     load_land,
+    outline,
     polygon_rings,
 )
+
+LAND = [[(0.0, 40.0), (15.0, 40.0), (15.0, 50.0), (0.0, 40.0)]]
 
 
 def test_land_rings_reads_polygons_and_multipolygons() -> None:
@@ -46,8 +52,7 @@ def test_hexagons_count_sentences_per_cell() -> None:
 def test_draw_split_shows_train_and_test_regions(tmp_path: Path) -> None:
     paris = h3.cell_to_parent(h3.latlng_to_cell(48.85, 2.35, 5), 2)
     rome = h3.cell_to_parent(h3.latlng_to_cell(41.9, 12.5, 5), 2)
-    land = [[(0.0, 40.0), (15.0, 40.0), (15.0, 50.0), (0.0, 40.0)]]
-    target = draw_split([paris], [rome], land, tmp_path / "split.png")
+    target = draw_split([paris], [rome], LAND, tmp_path / "split.png")
     assert target.stat().st_size > 0
 
 
@@ -64,6 +69,56 @@ def test_polygon_rings_split_multipolygons() -> None:
 def test_draw_polygons_writes_a_map(tmp_path: Path) -> None:
     from shapely.geometry import box  # noqa: PLC0415
 
-    land = [[(0.0, 40.0), (15.0, 40.0), (15.0, 50.0), (0.0, 40.0)]]
-    target = draw_polygons([box(2.3, 48.8, 2.4, 48.9)], land, tmp_path / "places.png")
+    target = draw_polygons([box(2.3, 48.8, 2.4, 48.9)], LAND, tmp_path / "places.png")
     assert target.stat().st_size > 0
+
+
+def _span(ring: list[tuple[float, float]]) -> float:
+    lons = [lon for lon, _ in ring]
+    return max(lons) - min(lons)
+
+
+def test_a_cell_across_the_antimeridian_becomes_two_narrow_copies() -> None:
+    # Drawn as given, this Fiji cell spans the whole globe as a horizontal band.
+    ring = outline(h3.latlng_to_cell(0.0, 179.9, 2))
+    assert _span(ring) > 300
+    copies = antimeridian_copies(ring)
+    assert len(copies) == 2
+    assert all(_span(copy) < 5 for copy in copies)
+    east, west = sorted(copies, key=lambda copy: copy[0][0], reverse=True)
+    assert max(lon for lon, _ in east) > 180
+    assert min(lon for lon, _ in west) < -180
+
+
+def test_a_ring_away_from_the_antimeridian_is_kept() -> None:
+    ring = outline(h3.latlng_to_cell(48.85, 2.35, 5))
+    assert antimeridian_copies(ring) == [ring]
+
+
+def test_a_ring_around_a_pole_is_kept() -> None:
+    ring = [(-180.0, 80.0), (-60.0, 80.0), (60.0, 80.0), (180.0, 80.0)]
+    assert antimeridian_copies(ring) == [ring]
+
+
+def test_frame_gives_every_map_the_shape_of_the_world() -> None:
+    west, east, south, north = frame((0.0, 10.0, 40.0, 50.0))
+    assert east - west == 2 * (north - south)
+    assert (west, east) == (-5.0, 15.0)
+    assert frame((-180.0, 180.0, -60.0, 90.0)) == (-180.0, 180.0, -90.0, 90.0)
+    assert frame((175.0, 180.0, 80.0, 90.0)) == (160.0, 180.0, 80.0, 90.0)
+
+
+def test_every_map_has_the_same_size(tmp_path: Path) -> None:
+    from matplotlib.image import imread  # noqa: PLC0415
+    from shapely.geometry import box  # noqa: PLC0415
+
+    paris = h3.latlng_to_cell(48.85, 2.35, 5)
+    rows = pl.DataFrame({"cell": [paris], "lon": [2.35], "lat": [48.85]})
+    fiji = h3.cell_to_parent(h3.latlng_to_cell(-17.0, 179.9, 5), 2)
+    targets = [
+        draw(rows, LAND, tmp_path / "units.png"),
+        draw_split([fiji], [h3.cell_to_parent(paris, 2)], LAND, tmp_path / "s.png"),
+        draw_polygons([box(-20.0, 0.0, 60.0, 70.0)], LAND, tmp_path / "places.png"),
+    ]
+    shapes = {imread(target).shape for target in targets}
+    assert len(shapes) == 1
