@@ -268,20 +268,42 @@ def _source_files(
     ]
 
 
+# Hub reads are paced: a pause before each file, and back-off on HTTP 429.
+HUB_PAUSE_S = 2.0
+HUB_RETRIES = 6
+RATE_LIMITED = 429
+
+
+def _hub_file(name: str, revision: str) -> str:  # pragma: no cover
+    """Download one file of the source dataset, paced and retried on HTTP 429."""
+    from huggingface_hub.errors import HfHubHTTPError  # noqa: PLC0415
+
+    delay = HUB_PAUSE_S
+    for attempt in range(HUB_RETRIES):
+        time.sleep(HUB_PAUSE_S)
+        try:
+            return hf_hub_download(
+                settings.SOURCE_DATASET,
+                filename=name,
+                repo_type="dataset",
+                revision=revision,
+            )
+        except HfHubHTTPError as error:
+            status = getattr(error.response, "status_code", None)
+            if status != RATE_LIMITED or attempt == HUB_RETRIES - 1:
+                raise
+            time.sleep(delay)
+            delay *= 2
+    msg = f"{name}: still rate limited"
+    raise RuntimeError(msg)
+
+
 def _read_source(
     names: list[str],
     columns: list[str],
     revision: str = settings.SOURCE_DATASET_REVISION,
 ) -> pl.DataFrame:  # pragma: no cover
-    paths = [
-        hf_hub_download(
-            settings.SOURCE_DATASET,
-            filename=name,
-            repo_type="dataset",
-            revision=revision,
-        )
-        for name in names
-    ]
+    paths = [_hub_file(name, revision) for name in names]
     table = pl.read_parquet(paths, columns=columns)
     for path in paths:
         Path(path).resolve().unlink()
@@ -292,9 +314,7 @@ def _kept_rows(
     name: str, revision: str, key: str, wanted: pl.Series
 ) -> pl.DataFrame:  # pragma: no cover
     """Return the wanted rows of one source file; only those are read into memory."""
-    path = hf_hub_download(
-        settings.SOURCE_DATASET, filename=name, repo_type="dataset", revision=revision
-    )
+    path = _hub_file(name, revision)
     rows = pl.scan_parquet(path).filter(pl.col(key).is_in(wanted.implode())).collect()
     Path(path).resolve().unlink()
     return rows
