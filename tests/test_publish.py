@@ -7,6 +7,7 @@ import h3
 import polars as pl
 
 from georeset_corpus_assessment.publish import (
+    photo_folder,
     comparison_operations,
     legacy_deletions,
     operations,
@@ -102,7 +103,5 @@ def test_redraw_operations_redraw_every_published_map(tmp_path: Path) -> None:
 
 
 def test_photo_folder_is_under_eunis_or_worldcover() -> None:
-    from georeset_corpus_assessment.publish import photo_folder
-
     assert photo_folder("gemma", "eunis") == "eunis/photos/gemma"
     assert photo_folder("lfm", "worldcover") == "worldcover/photos/lfm"
