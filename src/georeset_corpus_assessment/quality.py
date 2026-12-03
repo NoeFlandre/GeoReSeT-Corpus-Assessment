@@ -51,10 +51,10 @@ _KEY = "_sample_key"
 
 
 class LanguageIdentifier(Protocol):
-    """The part of a fastText language-identification model that GlotLID needs."""
+    """The part of a language-identification model that GlotLID scoring needs."""
 
-    def predict(self, text: str, k: int) -> tuple[Sequence[str], Sequence[float]]:
-        """Return the labels and probabilities of ``text``; ``k=-1`` means all."""
+    def predict_pairs(self, text: str) -> Sequence[tuple[float, str]]:
+        """Return a (probability, label) pair for every language of ``text``."""
 
 
 def tokens(text: str) -> list[str]:
@@ -158,10 +158,9 @@ def text_metrics(text: str, language: str) -> TextMetrics:
 
 def glotlid_scores(model: LanguageIdentifier, text: str) -> dict[str, float]:
     """Score a text against every language of the model, keyed by language code."""
-    labels, probabilities = model.predict(text.replace("\n", " "), k=-1)
     return {
-        label.removeprefix(LABEL_PREFIX): float(probability)
-        for label, probability in zip(labels, probabilities, strict=True)
+        label.removeprefix(LABEL_PREFIX): probability
+        for probability, label in model.predict_pairs(text.replace("\n", " "))
     }
 
 

@@ -19,10 +19,9 @@ from georeset_corpus_assessment.quality import (
 class FakeLanguageIdentifier:
     """Stands in for the fastText GlotLID model: one fixed prediction."""
 
-    def predict(self, text: str, k: int) -> tuple[list[str], list[float]]:
-        assert k == -1
+    def predict_pairs(self, text: str) -> list[tuple[float, str]]:
         assert "\n" not in text
-        return (["__label__eng_Latn", "__label__fra_Latn"], [0.9, 0.05])
+        return [(0.9, "__label__eng_Latn"), (0.05, "__label__fra_Latn")]
 
 
 def test_tokens_splits_on_spaces_and_strips_outer_punctuation() -> None:

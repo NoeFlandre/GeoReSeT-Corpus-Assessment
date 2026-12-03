@@ -9,7 +9,7 @@ Jobs run them through ``scripts/g5k/quality.sh``.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import polars as pl
 from huggingface_hub import hf_hub_download, snapshot_download
@@ -88,6 +88,41 @@ def _sample(parts: Iterator[pl.DataFrame]) -> pl.DataFrame:  # pragma: no cover
     return kept
 
 
+class _Binding(Protocol):  # pragma: no cover
+    """The C++ binding of a fastText model: it returns (probability, label) pairs."""
+
+    def predict(
+        self,
+        text: str,
+        k: int,
+        threshold: float,
+        on_unicode_error: str,
+    ) -> list[tuple[float, str]]:
+        """Return the pairs of ``text`` above ``threshold``; ``k=-1`` means all."""
+        ...
+
+
+class _FastTextModel(Protocol):  # pragma: no cover
+    """A fastText model, which keeps its binding in ``f``."""
+
+    f: _Binding
+
+
+class _FastTextPairs:  # pragma: no cover
+    """Read a fastText model through its binding, which returns plain pairs.
+
+    The Python wrapper of fastText 0.9.2 calls ``np.array(..., copy=False)``,
+    which NumPy 2 rejects, so the wrapper is bypassed.
+    """
+
+    def __init__(self, model: _FastTextModel) -> None:
+        self._binding = model.f
+
+    def predict_pairs(self, text: str) -> list[tuple[float, str]]:
+        """Return every language's (probability, label), all labels at once."""
+        return self._binding.predict(text, -1, 0.0, "strict")
+
+
 def _language_identifier() -> LanguageIdentifier:  # pragma: no cover
     """Load the GlotLID model at its pinned revision."""
     # Only the quality extra installs fasttext; CI type-checks without it.
@@ -100,7 +135,7 @@ def _language_identifier() -> LanguageIdentifier:  # pragma: no cover
             revision=settings.GLOTLID_REVISION,
         )
     )
-    return fasttext.load_model(path)
+    return _FastTextPairs(fasttext.load_model(path))
 
 
 def score_dataset(dataset: str, out_dir: Path) -> Path:  # pragma: no cover
