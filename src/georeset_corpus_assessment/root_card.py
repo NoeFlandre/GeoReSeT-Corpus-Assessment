@@ -33,18 +33,26 @@ if TYPE_CHECKING:
 
 # The pools of the root card, in the order it lists them.
 ROOT_POOLS = (
-    "landuse-yes-lfm",
-    "landuse-no-lfm",
-    "landuse-yes-gemma",
-    "landuse-no-gemma",
-    "photos-gemma",
-    "photos-lfm",
-    "worldcover-lfm",
-    "worldcover-no-lfm",
-    "worldcover-gemma",
-    "worldcover-no-gemma",
-    "worldcover-photos-gemma",
-    "worldcover-photos-lfm",
+    "eunis/sentences/yes/lfm",
+    "eunis/sentences/no/lfm",
+    "eunis/sentences/yes/gemma",
+    "eunis/sentences/no/gemma",
+    "eunis/photos/gemma",
+    "eunis/photos/lfm",
+    "worldcover/sentences/yes/lfm",
+    "worldcover/sentences/no/lfm",
+    "worldcover/sentences/yes/gemma",
+    "worldcover/sentences/no/gemma",
+    "worldcover/photos/gemma",
+    "worldcover/photos/lfm",
+    "eunis/sentences/translated/lfm",
+    "eunis/sentences/translated/gemma",
+    "eunis/sentences/matched/lfm",
+    "eunis/sentences/matched/gemma",
+    "worldcover/sentences/translated/lfm",
+    "worldcover/sentences/translated/gemma",
+    "worldcover/sentences/matched/lfm",
+    "worldcover/sentences/matched/gemma",
 )
 METRICS = "metrics.parquet"
 REGIONS = "regions.parquet"

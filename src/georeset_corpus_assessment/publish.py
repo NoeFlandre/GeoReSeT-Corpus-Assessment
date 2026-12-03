@@ -49,14 +49,11 @@ KNN_DIR = "knn"
 PLACES_DIR = "knn_places"
 EXTRAS = (PREDICTIONS, "metrics.parquet", "README.md", SUMMARY, MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
-WORLDCOVER_FOLDER = "worldcover-"
-VARIANT_FOLDER = "landuse-"
-PHOTO_FOLDER = "photos-"
+EUNIS_FOLDER = "eunis/"
+WORLDCOVER_FOLDER = "worldcover/"
 QUALITY_FOLDER = "quality/"
-# Folders of earlier names, removed by the next publish of the comparison.
-RETIRED_FOLDERS = ("landuse-yes-gemma4-e4b-p2fb4856/", "landuse-yes/", "landuse-no/")
-# The answers were once one file per work item, in each folder's ``data/``.
-RETIRED_SUBFOLDER = "/data/"
+# Everything the dataset keeps, besides the root files: anything else is an earlier layout.
+TOP_FOLDERS = (EUNIS_FOLDER, WORLDCOVER_FOLDER, QUALITY_FOLDER)
 
 
 def result_files(results: Path) -> list[Path]:
@@ -200,16 +197,19 @@ def redraw_operations(
 
 
 def variant_prefix(landuse: str, labelling_round: str = settings.DEFAULT_ROUND) -> str:
-    """Return the folder of one land-use pool: the pool, then the labelling model."""
-    suffix = settings.ROUND_FOLDERS.get(labelling_round, labelling_round)
-    return f"{VARIANT_FOLDER}{landuse}-{suffix}/"
+    """Return the folder of one EUNIS sentence pool: eunis/sentences/<yes|no>/<model>/."""
+    return f"{EUNIS_FOLDER}sentences/{landuse}/{settings.ROUND_FOLDERS.get(labelling_round, labelling_round)}/"
 
 
 def worldcover_folder(landuse: str, labelling_round: str) -> str:
-    """Return the Hub folder of a WorldCover run: yes runs keep their old names."""
-    short = settings.ROUND_FOLDERS[labelling_round]
-    pool = "" if landuse == "yes" else f"{landuse}-"
-    return f"{WORLDCOVER_FOLDER}{pool}{short}"
+    """Return the folder of a WorldCover sentence run: worldcover/sentences/<yes|no>/<model>."""
+    return f"{WORLDCOVER_FOLDER}sentences/{landuse}/{settings.ROUND_FOLDERS[labelling_round]}"
+
+
+def photo_folder(captioner: str, task: str) -> str:
+    """Return the folder of a photo run: eunis/photos/<captioner>, or worldcover/photos/<captioner>."""
+    top = WORLDCOVER_FOLDER if task == "worldcover" else EUNIS_FOLDER
+    return f"{top}photos/{captioner}"
 
 
 def operations(
@@ -232,14 +232,10 @@ def legacy_deletions(paths: Iterable[str]) -> list[CommitOperationDelete]:
 
 
 def _is_legacy(path: str) -> bool:
-    """Return True for a retired folder's file, a per-item file, or a root file."""
-    if path.startswith(RETIRED_FOLDERS) or RETIRED_SUBFOLDER in path:
-        return True
+    """Return True for a file outside the layout: an earlier folder, or a root file a folder replaces."""
     if path in KEPT_AT_ROOT:
         return False
-    return not path.startswith(
-        (VARIANT_FOLDER, PHOTO_FOLDER, WORLDCOVER_FOLDER, QUALITY_FOLDER)
-    )
+    return not path.startswith(TOP_FOLDERS)
 
 
 def comparison_operations(readme: str) -> list[CommitOperationAdd]:

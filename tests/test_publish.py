@@ -27,14 +27,14 @@ def test_operations_put_every_upload_under_the_variant_folder(tmp_path: Path) ->
     (knn / "metrics.parquet").write_bytes(b"k")
 
     paths = sorted(
-        op.path_in_repo for op in operations(out, [knn], prefix="landuse-no-lfm/")
+        op.path_in_repo for op in operations(out, [knn], prefix="eunis/sentences/no/lfm/")
     )
 
     assert paths == [
-        "landuse-no-lfm/README.md",
-        "landuse-no-lfm/knn/metrics.parquet",
-        "landuse-no-lfm/metrics.parquet",
-        "landuse-no-lfm/predictions.parquet",
+        "eunis/sentences/no/lfm/README.md",
+        "eunis/sentences/no/lfm/knn/metrics.parquet",
+        "eunis/sentences/no/lfm/metrics.parquet",
+        "eunis/sentences/no/lfm/predictions.parquet",
     ]
 
 
@@ -45,7 +45,7 @@ def test_legacy_deletions_clear_the_root_except_the_comparison_card() -> None:
         "metrics.parquet",
         "data/item-00000.parquet",
         "assets/worldmap.png",
-        "landuse-yes-lfm/README.md",
+        "eunis/sentences/yes/lfm/README.md",
     ]
 
     deleted = sorted(op.path_in_repo for op in legacy_deletions(paths))
@@ -77,8 +77,8 @@ def test_redraw_operations_redraw_every_published_map(tmp_path: Path) -> None:
     from shapely.geometry import box  # noqa: PLC0415
 
     snapshot = tmp_path / "snapshot"
-    _published_folder(snapshot, "photos-lfm", "photo")
-    knn = _published_folder(snapshot, "worldcover-lfm", "sentence") / "knn"
+    _published_folder(snapshot, "eunis/photos/lfm", "photo")
+    knn = _published_folder(snapshot, "worldcover/sentences/yes/lfm", "sentence") / "knn"
     knn.mkdir()
     paris = h3.latlng_to_cell(48.85, 2.35, 2)
     pl.DataFrame({"parent": [paris], "test": [True]}).write_parquet(
@@ -86,13 +86,13 @@ def test_redraw_operations_redraw_every_published_map(tmp_path: Path) -> None:
     )
     (snapshot / "README.md").write_text("root card", encoding="utf-8")
 
-    shapes = {"worldcover-lfm": [box(2.3, 48.8, 2.4, 48.9)]}
+    shapes = {"worldcover/sentences/yes/lfm": [box(2.3, 48.8, 2.4, 48.9)]}
     ops = redraw_operations(snapshot, LAND, shapes)
 
     assert [op.path_in_repo for op in ops] == [
-        "photos-lfm/assets/worldmap.png",
-        "worldcover-lfm/assets/worldmap.png",
-        "worldcover-lfm/assets/polygons.png",
-        "worldcover-lfm/assets/knn_split.png",
+        "eunis/photos/lfm/assets/worldmap.png",
+        "worldcover/sentences/yes/lfm/assets/worldmap.png",
+        "worldcover/sentences/yes/lfm/assets/polygons.png",
+        "worldcover/sentences/yes/lfm/assets/knn_split.png",
     ]
     assert all(Path(str(op.path_or_fileobj)).stat().st_size > 0 for op in ops)

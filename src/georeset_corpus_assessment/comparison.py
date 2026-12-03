@@ -543,8 +543,8 @@ def _default_flag(variant: Variant, experiment: str) -> str:
 
 
 def _config_name(variant: Variant) -> str:
-    """Return the config prefix: the pool's folder name."""
-    return variant.prefix.rstrip("/")
+    """Return the config prefix: the pool's folder path, with hyphens for the slashes."""
+    return variant.prefix.rstrip("/").replace("/", "-")
 
 
 def _heading(pool: Variant) -> str:

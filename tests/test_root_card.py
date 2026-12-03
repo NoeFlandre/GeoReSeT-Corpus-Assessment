@@ -12,8 +12,8 @@ from support import knn_results, make_results, place_results
 
 FOREIGN_SECTION = "## Translated sentences\n\nScores on translated text.\n\n"
 FOREIGN_CONFIG = (
-    "- config_name: worldcover-translated-lfm-metrics\n"
-    "  data_files: worldcover-translated-lfm/metrics.parquet\n"
+    "- config_name: worldcover-sentences-translated-lfm-metrics\n"
+    "  data_files: worldcover/sentences/translated/lfm/metrics.parquet\n"
 )
 
 
@@ -43,9 +43,9 @@ def write_folder(folder: Path, legend: Legend, *, places: bool) -> None:
 
 
 def test_a_hub_folder_reads_back_as_its_pool(tmp_path: Path, legend: Legend) -> None:
-    write_folder(tmp_path / "worldcover-photos-gemma", legend, places=False)
+    write_folder(tmp_path / "worldcover/photos/gemma", legend, places=False)
 
-    pool = hub_variant(tmp_path / "worldcover-photos-gemma")
+    pool = hub_variant(tmp_path / "worldcover/photos/gemma")
 
     assert (pool.landuse, pool.task, pool.unit, pool.captioner, pool.pool) == (
         "photos",
@@ -54,7 +54,7 @@ def test_a_hub_folder_reads_back_as_its_pool(tmp_path: Path, legend: Legend) -> 
         "gemma",
         7,
     )
-    assert pool.prefix == "worldcover-photos-gemma/"
+    assert pool.prefix == "worldcover/photos/gemma/"
     assert pool.knn is not None
     assert pool.places is None
     assert not pool.polygon_map
@@ -63,7 +63,7 @@ def test_a_hub_folder_reads_back_as_its_pool(tmp_path: Path, legend: Legend) -> 
 def test_a_hub_folder_with_places_and_a_polygon_map(
     tmp_path: Path, legend: Legend
 ) -> None:
-    folder = tmp_path / "landuse-yes-lfm"
+    folder = tmp_path / "eunis/sentences/yes/lfm"
     write_folder(folder, legend, places=True)
     (folder / "assets").mkdir()
     (folder / "assets" / "polygons.png").write_bytes(b"png")
