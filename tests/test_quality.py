@@ -2,6 +2,7 @@ import polars as pl
 import pytest
 
 from georeset_corpus_assessment.quality import (
+    METRICS,
     UNSPACED_LANGUAGES,
     duplicate_trigram_fraction,
     glotlid_scores,
@@ -118,13 +119,7 @@ def test_score_texts_returns_one_row_per_text() -> None:
         ["eng_Latn", "cmn_Hani"],
         FakeLanguageIdentifier(),
     )
-    assert scores.columns == [
-        "words",
-        "sentences",
-        "mtld",
-        "duplicate_trigram_fraction",
-        "language_confidence",
-    ]
+    assert scores.columns == list(METRICS)
     assert scores["words"].to_list() == [4, None]
     assert scores["sentences"].to_list() == [2, 1]
     assert scores["language_confidence"].to_list() == [0.9, 0.0]
