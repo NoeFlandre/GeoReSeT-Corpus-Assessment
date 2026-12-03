@@ -109,8 +109,8 @@ def refresh_card(
 ) -> str:
     """Return the root card re-rendered from ``pools``, keeping what others added.
 
-    Sections this package does not write are carried over from the ``live`` card. So are dataset
-    configs it does not list, unless their data files are gone from the repo (``files``).
+    Sections this package does not write are carried over from the ``live`` card. So are
+    dataset configs it does not list, unless their data files are gone from the repo (``files``).
     """
     owned = _names(_SECTION, render_comparison(pools, ["-"]))
     card = render_comparison(pools, pending, _others(_SECTION, live, owned))
