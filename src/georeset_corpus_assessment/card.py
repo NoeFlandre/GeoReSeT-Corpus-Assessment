@@ -328,7 +328,11 @@ WORLDCOVER_RECORD = "https://esa-worldcover.org/en/data-access"
 
 
 def render_worldcover_card(
-    metrics: pl.DataFrame, summary: Summary, pool: int, labelling_round: str
+    metrics: pl.DataFrame,
+    summary: Summary,
+    pool: int,
+    labelling_round: str,
+    landuse: str,
 ) -> str:
     """Return the full README of one WorldCover run: one level, eleven classes."""
     labeller = settings.LABELLER_NAMES.get(labelling_round, labelling_round)
@@ -350,7 +354,7 @@ How well does a language model name the land cover a sentence describes, worldwi
 ## Sentences
 
 - **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(settings.SOURCE_DATASET_REVISION)}`.
-- **Kept:** sentences written in English, marked as describing land use by {labeller}, linked to exactly one polygon, anywhere in the world: {pool:,} sentences.
+- **Kept:** sentences written in English, {KEPT[landuse]} by {labeller}, linked to exactly one polygon, anywhere in the world: {pool:,} sentences.
 - **Sample:** the corpus sampler (round-robin over H3 cells, seed {settings.SEED}), keeping the first {summary.sentences:,} sentences whose polygon has a WorldCover class.
 - **Model:** `{settings.MODEL_ID}`, revision `{_short(settings.MODEL_REVISION)}`, {settings.DTYPE}, prompt `worldcover-zero-shot-v1`.
 
