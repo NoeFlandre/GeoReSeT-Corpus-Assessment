@@ -35,6 +35,14 @@ on abaca too (`scripts/g5k/check.sh`).
    adds the root README, the side-by-side comparison and its dataset configs (named
    `<folder>-<experiment>`), in the same commit, removes files of earlier layouts,
    and tags the commit when `--tag` is given.
+6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):
+   every map of every folder is drawn by one function (`worldmap.plot`), in one
+   design: a dark plate carrée frame with the 2:1 shape of the world, the title
+   above and the key below, so all images have the same size. Shapes that cross
+   the antimeridian are drawn on both sides of it. This command downloads the
+   published predictions, summaries and KNN regions once, redraws every
+   `assets/*.png` and uploads them in one commit, leaving the cards untouched.
+   The places map of a folder needs the `shapes.parquet` of its run root.
 ## Land-use comparison
 
 The same run on the two pools of the default round, and on the yes pool of the

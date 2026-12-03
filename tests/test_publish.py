@@ -1,12 +1,19 @@
 """Commits name every file under its variant folder, and clear the old root files."""
 
+import json
 from pathlib import Path
+
+import h3
+import polars as pl
 
 from georeset_corpus_assessment.publish import (
     comparison_operations,
     legacy_deletions,
     operations,
+    redraw_operations,
 )
+
+LAND = [[(0.0, 40.0), (15.0, 40.0), (15.0, 50.0), (0.0, 40.0)]]
 
 
 def test_operations_put_every_upload_under_the_variant_folder(tmp_path: Path) -> None:
@@ -54,3 +61,38 @@ def test_comparison_operations_write_the_root_readme() -> None:
     (op,) = comparison_operations("# card")
     assert op.path_in_repo == "README.md"
     assert op.path_or_fileobj == b"# card"
+
+
+def _published_folder(snapshot: Path, name: str, unit: str) -> Path:
+    folder = snapshot / name
+    folder.mkdir(parents=True)
+    (folder / "summary.json").write_text(json.dumps({"unit": unit}), encoding="utf-8")
+    cell = h3.latlng_to_cell(48.85, 2.35, 5)
+    rows = {"cell": [cell], "lon": [2.35], "lat": [48.85], "text": ["x"]}
+    pl.DataFrame(rows).write_parquet(folder / "predictions.parquet")
+    return folder
+
+
+def test_redraw_operations_redraw_every_published_map(tmp_path: Path) -> None:
+    from shapely.geometry import box  # noqa: PLC0415
+
+    snapshot = tmp_path / "snapshot"
+    _published_folder(snapshot, "photos-lfm", "photo")
+    knn = _published_folder(snapshot, "worldcover-lfm", "sentence") / "knn"
+    knn.mkdir()
+    paris = h3.latlng_to_cell(48.85, 2.35, 2)
+    pl.DataFrame({"parent": [paris], "test": [True]}).write_parquet(
+        knn / "regions.parquet"
+    )
+    (snapshot / "README.md").write_text("root card", encoding="utf-8")
+
+    shapes = {"worldcover-lfm": [box(2.3, 48.8, 2.4, 48.9)]}
+    ops = redraw_operations(snapshot, LAND, shapes)
+
+    assert [op.path_in_repo for op in ops] == [
+        "photos-lfm/assets/worldmap.png",
+        "worldcover-lfm/assets/worldmap.png",
+        "worldcover-lfm/assets/polygons.png",
+        "worldcover-lfm/assets/knn_split.png",
+    ]
+    assert all(Path(str(op.path_or_fileobj)).stat().st_size > 0 for op in ops)
