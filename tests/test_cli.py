@@ -1,14 +1,23 @@
 """Characterisation of the command line: jobs on Grid'5000 call these commands.
 
-The golden file lists every command with its options, defaults and handler. A
-change to the command line fails here; an intended change regenerates it with
+The golden files list every command with its options, defaults and handler, and
+what ``finalize`` writes and the root card reads back. A change to either fails
+here; an intended change regenerates them with
 ``GOLDEN_UPDATE=1 pytest tests/test_cli.py``.
 """
 
 import argparse
 import json
+from pathlib import Path
+
+import polars as pl
+import pytest
 
 from georeset_corpus_assessment import cli
+from georeset_corpus_assessment.legend import load_legend
+from georeset_corpus_assessment.pipeline import Generation, build_rows
+from georeset_corpus_assessment.workqueue import result_name
+from support import CONFIG, make_order
 from test_golden import check_golden
 
 
@@ -41,3 +50,61 @@ def _describe(parser: argparse.ArgumentParser) -> dict:
 def test_command_line_is_unchanged() -> None:
     text = json.dumps(_describe(cli._build_parser()), indent=1, sort_keys=True)  # noqa: SLF001
     check_golden("cli.json", text + "\n")
+
+
+def _root(tmp_path: Path, legend_table: pl.DataFrame, record: dict) -> Path:
+    """Return a run root whose answers are collected and ready to finalize."""
+    root = tmp_path / "root"
+    (root / "results").mkdir(parents=True)
+    # The card scores the first 1,000 answers: a hit, a truncated answer, a miss.
+    answers = [
+        Generation("FINAL: MA211", "stop"),
+        Generation("x", "length"),
+        Generation("nothing", "stop"),
+    ]
+    rows = build_rows(
+        make_order(1000),
+        answers * 333 + answers[:1],
+        load_legend(legend_table),
+        CONFIG,
+        "t",
+    )
+    rows.write_parquet(root / "results" / result_name(0))
+    rows.select("id", "text").write_parquet(root / "pool.parquet")
+    legend_table.write_parquet(root / "legend.parquet")
+    (root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize(
+    ("name", "record"),
+    [
+        ("landuse", {"landuse": "no", "round": "gemma4-e4b-p2fb4856"}),
+        (
+            "photo",
+            {
+                "landuse": "photos",
+                "unit": "photo",
+                "captioner": "lfm",
+                "task": "worldcover",
+                "folder": "worldcover-photos-lfm",
+                "source_revision": "abcdef0123",
+            },
+        ),
+    ],
+)
+def test_finalize_writes_the_card_the_root_card_reads(
+    tmp_path: Path, legend_table: pl.DataFrame, name: str, record: dict
+) -> None:
+    root = _root(tmp_path, legend_table, record)
+    assert cli.main(["finalize", "--root", str(root)]) == 0
+    final = root / "final"
+    check_golden(f"finalize_{name}.md", (final / "README.md").read_text())
+    check_golden(f"finalize_{name}.json", (final / "summary.json").read_text())
+    variant = cli._variant(root)  # noqa: SLF001
+    described = {
+        key: value
+        for key, value in vars(variant).items()
+        if key not in {"metrics", "summary"}
+    }
+    check_golden(f"variant_{name}.txt", f"{described}\n{variant.prefix}\n")
