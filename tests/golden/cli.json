@@ -1,0 +1,694 @@
+{
+ "commands": {
+  "control": {
+   "handler": "_control",
+   "help": "Run the controller loop",
+   "hours": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--hours"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "float"
+   },
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "fetch": {
+   "handler": "_fetch",
+   "help": "Download the published results",
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "finalize": {
+   "handler": "_finalize",
+   "help": "Score and write the card",
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "knn": {
+   "handler": "_knn",
+   "help": "Run the KNN evaluation on one GPU",
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "knn-embed": {
+   "handler": "_knn_embed",
+   "help": "Embed the pool sentences with no stored vector (GPU)",
+   "max_tokens": {
+    "choices": null,
+    "default": "512",
+    "flags": [
+     "--max-tokens"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   },
+   "model_dir": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--model-dir"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "knn-places": {
+   "handler": "_knn_places",
+   "help": "Run the per-place KNN on one GPU",
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "knn-vectors": {
+   "handler": "_knn_vectors",
+   "help": "Keep the pool's vectors",
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "photo-root": {
+   "captioner": {
+    "choices": [
+     "gemma",
+     "lfm"
+    ],
+    "default": "None",
+    "flags": [
+     "--captioner"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": null
+   },
+   "handler": "_photo_root",
+   "help": "Set up one captioner's run",
+   "legend": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--legend"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "Path"
+   },
+   "prepared": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--prepared"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "revision": {
+    "choices": null,
+    "default": "67fb36de102a1f0c49e1a011dafeb5fde3a30795",
+    "flags": [
+     "--revision"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": null
+   },
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "task": {
+    "choices": [
+     "eunis",
+     "worldcover"
+    ],
+    "default": "eunis",
+    "flags": [
+     "--task"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": null
+   }
+  },
+  "prepare": {
+   "handler": "_prepare",
+   "help": "Build the order and legend",
+   "landuse": {
+    "choices": [
+     "yes",
+     "no"
+    ],
+    "default": "yes",
+    "flags": [
+     "--landuse"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": null
+   },
+   "parts": {
+    "choices": null,
+    "default": "16",
+    "flags": [
+     "--parts"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   },
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "round": {
+    "choices": [
+     "lfm25-dspark-p2fb4856",
+     "gemma4-e4b-p2fb4856"
+    ],
+    "default": "lfm25-dspark-p2fb4856",
+    "flags": [
+     "--round"
+    ],
+    "help": "The labelling round whose land-use decisions pick the sentences",
+    "nargs": null,
+    "required": false,
+    "type": null
+   }
+  },
+  "prepare-photos": {
+   "compact": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--compact"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "handler": "_prepare_photos",
+   "help": "Build the photo pool and order",
+   "index": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--index"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "out": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--out"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "raster": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--raster"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "prepare-photos-worldcover": {
+   "compact": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--compact"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "handler": "_prepare_photos_worldcover",
+   "help": "Build the WorldCover photo pool and order",
+   "index": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--index"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "out": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--out"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "oversample": {
+    "choices": null,
+    "default": "130000",
+    "flags": [
+     "--oversample"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   },
+   "workers": {
+    "choices": null,
+    "default": "16",
+    "flags": [
+     "--workers"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "prepare-worldcover": {
+   "handler": "_prepare_worldcover",
+   "help": "WorldCover pool",
+   "landuse": {
+    "choices": [
+     "yes",
+     "no"
+    ],
+    "default": "yes",
+    "flags": [
+     "--landuse"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": null
+   },
+   "oversample": {
+    "choices": null,
+    "default": "140000",
+    "flags": [
+     "--oversample"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   },
+   "parts": {
+    "choices": null,
+    "default": "16",
+    "flags": [
+     "--parts"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   },
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "round": {
+    "choices": [
+     "lfm25-dspark-p2fb4856",
+     "gemma4-e4b-p2fb4856"
+    ],
+    "default": "None",
+    "flags": [
+     "--round"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": null
+   },
+   "workers": {
+    "choices": null,
+    "default": "16",
+    "flags": [
+     "--workers"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "publish": {
+   "handler": "_publish",
+   "help": "Upload one pool to the Hub",
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "publish-comparison": {
+   "handler": "_publish_comparison",
+   "help": "Upload both pools and the comparison, one commit",
+   "pending": {
+    "choices": null,
+    "default": "[]",
+    "flags": [
+     "--pending"
+    ],
+    "help": "Runs still to come, one line each",
+    "nargs": "*",
+    "required": false,
+    "type": null
+   },
+   "roots": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--roots"
+    ],
+    "help": null,
+    "nargs": "+",
+    "required": true,
+    "type": "Path"
+   },
+   "tag": {
+    "choices": null,
+    "default": "",
+    "flags": [
+     "--tag"
+    ],
+    "help": "Tag the published commit, for example v1.0",
+    "nargs": null,
+    "required": false,
+    "type": null
+   }
+  },
+  "quality": {
+   "commands": {
+    "card": {
+     "handler": "_quality_card",
+     "help": "Add the audit to the live root card, with its figures",
+     "report": {
+      "choices": null,
+      "default": "None",
+      "flags": [
+       "--report"
+      ],
+      "help": null,
+      "nargs": null,
+      "required": true,
+      "type": "Path"
+     }
+    },
+    "report": {
+     "handler": "_quality_report",
+     "help": "Summary and boxplots",
+     "out": {
+      "choices": null,
+      "default": "None",
+      "flags": [
+       "--out"
+      ],
+      "help": null,
+      "nargs": null,
+      "required": true,
+      "type": "Path"
+     },
+     "scores": {
+      "choices": null,
+      "default": "None",
+      "flags": [
+       "--scores"
+      ],
+      "help": null,
+      "nargs": null,
+      "required": true,
+      "type": "Path"
+     }
+    },
+    "score": {
+     "dataset": {
+      "choices": [
+       "corpus",
+       "captions-gemma",
+       "captions-lfm"
+      ],
+      "default": "None",
+      "flags": [
+       "--dataset"
+      ],
+      "help": null,
+      "nargs": null,
+      "required": true,
+      "type": null
+     },
+     "handler": "_quality_score",
+     "help": "Score one sample",
+     "out": {
+      "choices": null,
+      "default": "None",
+      "flags": [
+       "--out"
+      ],
+      "help": null,
+      "nargs": null,
+      "required": true,
+      "type": "Path"
+     }
+    }
+   },
+   "help": "Text quality audit"
+  },
+  "redraw-maps": {
+   "handler": "_redraw_maps",
+   "help": "Redraw every published map, in one commit",
+   "shapes": {
+    "choices": null,
+    "default": "[]",
+    "flags": [
+     "--shapes"
+    ],
+    "help": "The run root whose shapes.parquet holds a folder's polygons",
+    "nargs": "*",
+    "required": false,
+    "type": null
+   },
+   "snapshot": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--snapshot"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "sample-shapes": {
+   "handler": "_sample_shapes",
+   "help": "Keep the polygons of the sample, for its map (CPU)",
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
+  "work": {
+   "gpu": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--gpu"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": null
+   },
+   "handler": "_work",
+   "help": "Answer queued items on one GPU",
+   "job": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--job"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": null
+   },
+   "memory_mib": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--memory-mib"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "int"
+   },
+   "model_dir": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--model-dir"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "root": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--root"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "walltime_minutes": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--walltime-minutes"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "int"
+   }
+  }
+ }
+}
