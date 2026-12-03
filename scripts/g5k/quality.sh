@@ -22,6 +22,8 @@ curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
   | env UV_INSTALL_DIR="$W/bin" UV_NO_MODIFY_PATH=1 sh -s -- -q
 export PATH="$W/bin:$PATH" UV_CACHE_DIR="$W/cache" UV_LINK_MODE=copy \
   UV_PYTHON_PREFERENCE=only-system UV_PYTHON=3.13 UV_PROJECT_ENVIRONMENT="$W/venv"
+# fasttext-wheel 0.9.2 has no Python 3.13 wheel, and its sdist misses <cstdint> on GCC 13.
+export CXXFLAGS="-include cstdint"
 # Downloads stay on the node; the Hub token, when present, is read from the home folder.
 export HF_HOME="$W/hf" HF_XET_HIGH_PERFORMANCE=1
 if [ -f "$HOME/.hf_token" ]; then export HF_TOKEN="$(cat "$HOME/.hf_token")"; fi
