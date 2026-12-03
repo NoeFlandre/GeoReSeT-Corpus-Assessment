@@ -129,3 +129,29 @@ def test_worldcover_card_of_a_no_pool_says_not_land_use(legend: Legend) -> None:
 def test_legacy_cleanup_keeps_worldcover_folders() -> None:
     deleted = legacy_deletions(["worldcover-lfm/README.md"])
     assert deleted == []
+
+
+def test_card_of_a_worldcover_photo_run_is_a_worldcover_photo_card(
+    legend: Legend,
+) -> None:
+    from georeset_corpus_assessment.publish import CardInputs, _card  # noqa: PLC0415
+
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(3,))
+    inputs = CardInputs(
+        legend,
+        [],
+        10,
+        landuse="photos",
+        task="worldcover",
+        unit="photo",
+        captioner="gemma",
+        source_revision="67fb36de102a1f0c49e1a011dafeb5fde3a30795",
+    )
+    text = _card(metrics, summarize(rows), inputs)
+    assert "WorldCover, photo captions written by Gemma 4 E4B-it" in text
+    assert "the single WorldCover class of the map's pixel under the photo" in text
+    assert "prompt `worldcover-zero-shot-v1`" in text
+    assert "sentences labelled by" not in text
+    assert "EUNIS" not in text
+    assert "| 2 |" not in text
