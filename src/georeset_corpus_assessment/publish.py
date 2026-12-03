@@ -209,7 +209,7 @@ def worldcover_folder(landuse: str, labelling_round: str) -> str:
 
 
 def photo_folder(captioner: str, task: str) -> str:
-    """Return a photo run's folder: eunis/photos/<captioner> or worldcover/photos/<captioner>."""
+    """Return a photo run's folder: eunis/photos/<captioner>, or the WorldCover one."""
     top = WORLDCOVER_FOLDER if task == "worldcover" else EUNIS_FOLDER
     return f"{top}photos/{captioner}"
 
@@ -234,7 +234,7 @@ def legacy_deletions(paths: Iterable[str]) -> list[CommitOperationDelete]:
 
 
 def _is_legacy(path: str) -> bool:
-    """Return True for a file outside the layout: an earlier folder or a stale root file."""
+    """Return True for a file outside the layout: an earlier folder, or a stale file."""
     if path in KEPT_AT_ROOT:
         return False
     return not path.startswith(TOP_FOLDERS)

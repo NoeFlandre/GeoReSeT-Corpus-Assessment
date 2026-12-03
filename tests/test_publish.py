@@ -27,7 +27,8 @@ def test_operations_put_every_upload_under_the_variant_folder(tmp_path: Path) ->
     (knn / "metrics.parquet").write_bytes(b"k")
 
     paths = sorted(
-        op.path_in_repo for op in operations(out, [knn], prefix="eunis/sentences/no/lfm/")
+        op.path_in_repo
+        for op in operations(out, [knn], prefix="eunis/sentences/no/lfm/")
     )
 
     assert paths == [
@@ -78,7 +79,9 @@ def test_redraw_operations_redraw_every_published_map(tmp_path: Path) -> None:
 
     snapshot = tmp_path / "snapshot"
     _published_folder(snapshot, "eunis/photos/lfm", "photo")
-    knn = _published_folder(snapshot, "worldcover/sentences/yes/lfm", "sentence") / "knn"
+    knn = (
+        _published_folder(snapshot, "worldcover/sentences/yes/lfm", "sentence") / "knn"
+    )
     knn.mkdir()
     paris = h3.latlng_to_cell(48.85, 2.35, 2)
     pl.DataFrame({"parent": [paris], "test": [True]}).write_parquet(
