@@ -134,7 +134,7 @@ def render_comparison(
 
 [GeoReSeT](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) collects texts tied to places on Earth: sentences from OpenStreetMap and the web, each linked to the polygon it describes, and captions written by vision models for [geotagged photos](https://huggingface.co/datasets/{settings.PHOTO_DATASET}). This dataset measures how much those texts say about the land around the place.
 
-A fixed language model, [`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}), reads one text and names the land classes it thinks the place has. Its answer is scored against a map that nobody wrote for this purpose:
+A fixed language model, [`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}), reads one text and names the land classes it thinks the place has. Its answer is scored against an independent land-cover map:
 
 - the [EUNIS habitat map]({LEGEND_RECORD}) for Europe, a three-level tree of habitats;
 - [ESA WorldCover 2021]({WORLDCOVER_RECORD}) for the whole world, {len(WORLDCOVER_CLASSES)} land-cover classes at 10 m.
