@@ -22,7 +22,10 @@ from huggingface_hub import (
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.comparison import splice_quality
 from georeset_corpus_assessment.photos import CAPTIONERS
-from georeset_corpus_assessment.publish import quality_operations
+from georeset_corpus_assessment.publish import (
+    quality_operations,
+    stale_quality_deletions,
+)
 from georeset_corpus_assessment.quality import CELLS, score_texts, stratified_head
 from georeset_corpus_assessment.quality_report import quality_section, write_report
 from tools.abaca import with_backoff
@@ -182,12 +185,17 @@ def publish_quality_card(report: Path) -> str:  # pragma: no cover
         )
     ).read_text(encoding="utf-8")
     card = splice_quality(readme, quality_section(pl.read_csv(report / "summary.csv")))
+    uploads = quality_operations(report)
+    existing = api.list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
     info = api.create_commit(
         settings.RESULTS_DATASET,
         repo_type="dataset",
         operations=[
             CommitOperationAdd("README.md", card.encode("utf-8")),
-            *quality_operations(report),
+            *uploads,
+            *stale_quality_deletions(
+                existing, keep=[op.path_in_repo for op in uploads]
+            ),
         ],
         commit_message="Add the text quality audit to the root card",
         parent_commit=head,
