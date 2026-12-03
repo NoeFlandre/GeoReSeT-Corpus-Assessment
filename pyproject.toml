@@ -67,6 +67,7 @@ max-complexity = 5
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D", "PLR2004", "S101"]
+"tools/abaca.py" = ["S603", "S607"]  # the helper runs ssh and oarsub on purpose
 "src/georeset_corpus_assessment/card.py" = ["E501"]
 "src/georeset_corpus_assessment/comparison.py" = ["E501"]
 
