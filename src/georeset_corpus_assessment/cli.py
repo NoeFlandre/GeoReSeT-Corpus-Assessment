@@ -12,6 +12,7 @@
 - ``finalize``: score the results and write the dataset card.
 - ``publish``: push the answers, metrics and card to the Hub in one commit.
 - ``publish-comparison``: push every pool and the root card, then tag the release.
+- ``refresh-card``: rebuild the root card from the pools already on the Hub.
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
 - ``quality report``: summary table and boxplots of the scores (CPU job).
 """
@@ -76,6 +77,8 @@ from georeset_corpus_assessment.prepare import (
     select_part,
 )
 from georeset_corpus_assessment.publish import (
+    KNN_DIR,
+    PLACES_DIR,
     POLYGON_MAP,
     PREDICTIONS,
     CardInputs,
@@ -93,6 +96,7 @@ from georeset_corpus_assessment.quality_hub import (
     score_dataset,
 )
 from georeset_corpus_assessment.record import RunRecord, write_record
+from georeset_corpus_assessment.root_card import publish_root_card
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
 from georeset_corpus_assessment.search import GpuNearest
@@ -113,9 +117,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 CYCLE_SECONDS = 60
-KNN_DIR = "knn"
 SHAPES_FILE = "shapes.parquet"
-PLACES_DIR = "knn_places"
 POOL_COLUMNS = ["id", "text", "cell", "polygon_id", "gold_codes"]
 STOP_BEFORE_END_MINUTES = 20
 IDLE_MINUTES = 10
@@ -276,6 +278,16 @@ def _add_publish_commands(commands: argparse._SubParsersAction) -> None:
     )
     comparison.add_argument(
         "--tag", default="", help="Tag the published commit, for example v1.0"
+    )
+    refresh = _command(
+        commands,
+        "refresh-card",
+        "Rebuild the root card from the published pools, one commit",
+        _refresh_card,
+        root=False,
+    )
+    refresh.add_argument(
+        "--pending", nargs="*", default=[], help="Runs still to come, one line each"
     )
 
 
@@ -788,6 +800,10 @@ def _redraw_maps(args: argparse.Namespace) -> None:  # pragma: no cover
     uploads = redraw_operations(args.snapshot, load_land(), shapes)
     print(f"maps {len(uploads)}")  # noqa: T201
     _commit(uploads, "Redraw every map in one design, unwrapping the antimeridian")
+
+
+def _refresh_card(args: argparse.Namespace) -> None:  # pragma: no cover
+    print(publish_root_card(args.pending))  # noqa: T201
 
 
 def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
