@@ -35,6 +35,11 @@ on abaca too (`scripts/g5k/check.sh`).
    adds the root README, the side-by-side comparison and its dataset configs (named
    `<folder>-<experiment>`), in the same commit, removes files of earlier layouts,
    and tags the commit when `--tag` is given.
+   `georeset-assess refresh-card [--pending "<run still to come>" ...]` rebuilds the
+   root card from the pools already on the Hub, reading only their small files
+   (summaries, metrics, nearest-neighbour scores). Sections and dataset configs that
+   other runs added, such as the text quality audit, are kept as they are. The
+   commit is refused if the card changed while it was being rebuilt.
 6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):
    every map of every folder is drawn by one function (`worldmap.plot`), in one
    design: a dark plate carrée frame with the 2:1 shape of the world, the title
