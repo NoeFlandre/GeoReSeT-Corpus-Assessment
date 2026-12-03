@@ -401,13 +401,14 @@ _QUALITY_PENDING = "- **Text quality audit:**"
 
 
 def splice_quality(readme: str, section: str) -> str:
-    """Return a published root card with ``section`` placed before its folders.
+    """Return a published root card with ``section`` placed before its maps.
 
-    An earlier copy of the section is replaced, and the pending line for the
-    audit is dropped. Every other section of the card is kept as it is.
+    The maps section ends every root card, so it is the anchor. An earlier copy
+    of the section is replaced, and the pending line for the audit is dropped.
+    Every other section of the card is kept as it is.
     """
-    if "\n## Folders\n" not in readme:
-        message = "the card has no Folders section to splice before"
+    if "\n## Maps\n" not in readme:
+        message = "the card has no Maps section to splice before"
         raise ValueError(message)
     kept = "".join(
         line
@@ -417,7 +418,7 @@ def splice_quality(readme: str, section: str) -> str:
     without_old = re.sub(
         r"## Text quality\n.*?(?=^## )", "", kept, flags=re.DOTALL | re.MULTILINE
     )
-    return without_old.replace("## Folders\n", f"{section}## Folders\n", 1)
+    return without_old.replace("\n## Maps\n", f"\n{section}## Maps\n", 1)
 
 
 def pending_section(pending: Sequence[str]) -> str:
