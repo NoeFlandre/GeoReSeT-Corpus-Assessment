@@ -39,12 +39,14 @@ def waiting(job_id: int, cluster: str = "gres") -> Job:
 def test_parse_jobs_keeps_workers_and_tolerates_missing_fields() -> None:
     parsed = parse_jobs(
         {
-            "9": {"name": "gr-w-gres", "state": "Waiting"},
-            "8": {"name": "gr-w-musa", "state": None},
+            "9": {"name": "gr-w-gres.tr", "state": "Waiting"},
+            "8": {"name": "gr-w-musa.tr", "state": None},
             "7": {"name": "gr-ctl", "state": "Running"},
             "6": {"name": None},
             "5": "garbage",
-        }
+            "4": {"name": "gr-w-gres.other-root", "state": "Running"},
+        },
+        "tr",
     )
     assert parsed == (Job(8, "musa", ""), Job(9, "gres", "Waiting"))
 

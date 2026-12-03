@@ -8,7 +8,7 @@ from georeset_corpus_assessment.workqueue import claim, snapshot
 
 
 def jobs() -> str:
-    return json.dumps({"7": {"name": "gr-w-gres", "state": "Running"}})
+    return json.dumps({"7": {"name": "gr-w-gres.gr-eval", "state": "Running"}})
 
 
 def test_parsers_ignore_empty_parts() -> None:

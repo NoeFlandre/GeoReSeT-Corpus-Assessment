@@ -12,7 +12,7 @@ import shlex
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from georeset_corpus_assessment.controller import SiteView, parse_jobs
+from georeset_corpus_assessment.controller import SiteView, parse_jobs, worker_name
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,7 +58,7 @@ class Grid:
             queue=frozenset(found["queue"]),
             claimed={job: frozenset(items) for job, items in found["claimed"].items()},
             outbox=frozenset(found["outbox"]),
-            jobs=parse_jobs(found["jobs"]),
+            jobs=parse_jobs(found["jobs"], self.root),
         )
 
     def submit(self, site: str, cluster: str) -> bool:
@@ -68,7 +68,7 @@ class Grid:
             "-q",
             "abaca",
             "-n",
-            f"gr-w-{cluster}",
+            worker_name(cluster, self.root),
             "-p",
             f"cluster='{cluster}'",
             "-l",
