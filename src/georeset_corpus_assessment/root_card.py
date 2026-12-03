@@ -2,8 +2,9 @@
 
 ``publish-comparison`` writes the card from local run roots. Once the runs are
 published, this module rebuilds it from the Hub alone: it reads each pool's small
-files (summary, metrics, nearest-neighbour scores), re-renders the card, and keeps
-what other runs spliced in, such as the text quality section, untouched.
+files (summary, metrics, nearest-neighbour scores, per-source and gold tables),
+re-renders the card, and keeps what other runs spliced in, such as the text quality
+section, untouched.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import polars as pl
 from huggingface_hub import CommitOperationAdd, HfApi, snapshot_download
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.breakdown import BY_SOURCE, GOLD_LABELS, read_breakdown
 from georeset_corpus_assessment.card import KnnResults, PlaceResults
 from georeset_corpus_assessment.comparison import Variant, render_comparison
 from georeset_corpus_assessment.hub import with_backoff
@@ -57,6 +59,8 @@ SMALL_FILES = [
     f"*/{KNN_DIR}/{REGIONS}",
     f"*/{PLACES_DIR}/{METRICS}",
     f"*/{POLYGON_MAP}",
+    f"*/{BY_SOURCE}",
+    f"*/{GOLD_LABELS}",
 ]
 _SECTION = re.compile(r"^## ([^\n]+)\n.*?(?=^## |\Z)", re.DOTALL | re.MULTILINE)
 _CONFIG = re.compile(r"^- config_name: (\S+)\n(?:  .*\n)*", re.MULTILINE)
@@ -86,6 +90,7 @@ def hub_variant(folder: Path) -> Variant:
         task=record.get("task", "eunis"),
         unit=record.get("unit", "sentence"),
         captioner=record.get("captioner", ""),
+        breakdown=read_breakdown(folder),
     )
 
 

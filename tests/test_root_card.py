@@ -4,9 +4,17 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+import polars as pl
+
+from georeset_corpus_assessment.breakdown import (
+    BY_SOURCE,
+    GOLD_LABELS,
+    breakdown,
+    write_breakdown,
+)
 from georeset_corpus_assessment.comparison import render_comparison
 from georeset_corpus_assessment.legend import Legend
-from georeset_corpus_assessment.root_card import hub_variant, refresh_card
+from georeset_corpus_assessment.root_card import SMALL_FILES, hub_variant, refresh_card
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
 from support import knn_results, make_results, place_results
 
@@ -118,3 +126,19 @@ def test_refresh_of_its_own_card_changes_nothing(
     once = refresh_card(live, pools, ["run"])
 
     assert refresh_card(once, pools, ["run"]) == once
+
+
+def test_a_hub_folder_reads_back_its_breakdown(tmp_path: Path, legend: Legend) -> None:
+    folder = tmp_path / "landuse-yes-lfm"
+    write_folder(folder, legend, places=False)
+    assert hub_variant(folder).breakdown is None
+    rows = make_results(legend)
+    sources = rows.select("id", source=pl.lit("website"))
+    write_breakdown(folder, breakdown(rows, None, sources, legend))
+
+    pool = hub_variant(folder)
+
+    assert pool.breakdown is not None
+    assert pool.breakdown.by_source["source"].unique().to_list() == ["website"]
+    assert f"*/{BY_SOURCE}" in SMALL_FILES
+    assert f"*/{GOLD_LABELS}" in SMALL_FILES

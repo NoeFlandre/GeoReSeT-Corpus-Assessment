@@ -9,10 +9,12 @@
 - ``knn``: experiment 2, split by region, search neighbours on one GPU, vote and score.
 - ``knn-places``: experiment 3, the same per place (all its sentences pooled).
 - ``fetch``: download a pool's published answers, to rebuild its card from them.
-- ``finalize``: score the results and write the dataset card.
+- ``finalize``: score the results, slice them by source and write the dataset card.
 - ``publish``: push the answers, metrics and card to the Hub in one commit.
 - ``publish-comparison``: push every pool and the root card, then tag the release.
 - ``refresh-card``: rebuild the root card from the pools already on the Hub.
+- ``breakdowns``: add the per-source and gold tables to the published pools that lack
+  them, in one commit (CPU job).
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
 - ``quality report``: summary table and boxplots of the scores (CPU job).
 """
@@ -31,9 +33,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import polars as pl
-from huggingface_hub import HfApi, hf_hub_download, snapshot_download
+from huggingface_hub import (
+    CommitOperationAdd,
+    HfApi,
+    hf_hub_download,
+    snapshot_download,
+)
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.breakdown import (
+    BY_SOURCE,
+    breakdown,
+    folders_without_breakdown,
+    photo_sources,
+    read_answers,
+    read_breakdown,
+    write_breakdown,
+)
 from georeset_corpus_assessment.card import KnnResults, PlaceResults
 from georeset_corpus_assessment.comparison import Variant, render_comparison
 from georeset_corpus_assessment.control import Setup, cycle
@@ -118,6 +134,8 @@ if TYPE_CHECKING:
 
 CYCLE_SECONDS = 60
 SHAPES_FILE = "shapes.parquet"
+# Each sentence's corpus source, looked up once per run root.
+SOURCES_FILE = "sources.parquet"
 POOL_COLUMNS = ["id", "text", "cell", "polygon_id", "gold_codes"]
 STOP_BEFORE_END_MINUTES = 20
 IDLE_MINUTES = 10
@@ -289,6 +307,14 @@ def _add_publish_commands(commands: argparse._SubParsersAction) -> None:
     refresh.add_argument(
         "--pending", nargs="*", default=[], help="Runs still to come, one line each"
     )
+    backfill = _command(
+        commands,
+        "breakdowns",
+        "Add per-source and gold tables to the published pools, one commit",
+        _breakdowns,
+        root=False,
+    )
+    backfill.add_argument("--snapshot", type=Path, required=True)
 
 
 def _add_quality_commands(commands: argparse._SubParsersAction) -> None:
@@ -730,8 +756,37 @@ def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
         task=record.task,
         shapes=_shapes(args.root),
     )
-    metrics = finalize(args.root / "results", args.root / "final", inputs)
+    final = args.root / "final"
+    metrics = finalize(args.root / "results", final, inputs)
+    model, knn_answers = read_answers(
+        final / PREDICTIONS, args.root / KNN_DIR / PREDICTIONS
+    )
+    sources = _sources(args.root, record, model["id"])
+    write_breakdown(final, breakdown(model, knn_answers, sources, legend))
     print(metrics)  # noqa: T201
+
+
+def _sources(
+    root: Path, record: RunRecord, ids: pl.Series
+) -> pl.DataFrame:  # pragma: no cover
+    """Return each text's source: a photo's platform, or a sentence's corpus source.
+
+    Sentence sources are read from the corpus once and kept in the run root.
+    """
+    if record.unit == "photo":
+        return photo_sources(ids)
+    path = root / SOURCES_FILE
+    if not path.exists():
+        _corpus_sources(ids, record.dataset_revision).write_parquet(path)
+    return pl.read_parquet(path)
+
+
+def _corpus_sources(ids: pl.Series, revision: str) -> pl.DataFrame:  # pragma: no cover
+    """Look up the corpus source of each sentence id, one corpus file at a time."""
+    return pl.concat(
+        _kept_rows(name, revision, "id", ids).select("id", "source")
+        for name in _source_files("data/", revision)
+    )
 
 
 def _knn_and_places(
@@ -764,6 +819,7 @@ def _variant(root: Path) -> Variant:  # pragma: no cover
         task=record.get("task", "eunis"),
         unit=record.get("unit", "sentence"),
         captioner=record.get("captioner", ""),
+        breakdown=read_breakdown(root / "final"),
     )
 
 
@@ -806,6 +862,77 @@ def _refresh_card(args: argparse.Namespace) -> None:  # pragma: no cover
     print(publish_root_card(args.pending))  # noqa: T201
 
 
+def _breakdowns(args: argparse.Namespace) -> None:  # pragma: no cover
+    # One download of the answers, one pass over the corpus, then one commit.
+    api = HfApi(token=_token())
+    head = api.repo_info(settings.RESULTS_DATASET, repo_type="dataset").sha
+    snapshot_download(
+        settings.RESULTS_DATASET,
+        repo_type="dataset",
+        revision=head,
+        allow_patterns=[f"*/{PREDICTIONS}", "*/summary.json", f"*/{BY_SOURCE}"],
+        local_dir=args.snapshot,
+    )
+    records = {
+        folder: _published_record(folder)
+        for folder in folders_without_breakdown(args.snapshot)
+    }
+    corpus = _sentence_sources(records)
+    legends = {
+        "eunis": _eunis_legend(args.snapshot),
+        "worldcover": load_legend(worldcover_legend()),
+    }
+    uploads = [
+        CommitOperationAdd(path.relative_to(args.snapshot).as_posix(), str(path))
+        for folder, record in records.items()
+        for path in _write_folder_breakdown(
+            folder, record, corpus, legends[record.task]
+        )
+    ]
+    _commit(uploads, "Add per-source scores and gold class counts", parent=head)
+
+
+def _sentence_sources(
+    records: dict[Path, RunRecord],
+) -> pl.DataFrame:  # pragma: no cover
+    """Look up, in one pass over the corpus, the source of every pool sentence."""
+    ids = [
+        pl.read_parquet(folder / PREDICTIONS, columns=["id"])["id"]
+        for folder, record in records.items()
+        if record.unit != "photo"
+    ]
+    if not ids:
+        return pl.DataFrame(schema={"id": pl.String, "source": pl.String})
+    return _corpus_sources(pl.concat(ids).unique(), settings.SOURCE_DATASET_REVISION)
+
+
+def _write_folder_breakdown(
+    folder: Path, record: RunRecord, corpus: pl.DataFrame, legend: Legend
+) -> list[Path]:  # pragma: no cover
+    """Slice one published pool folder and write its tables into it."""
+    model, knn_answers = read_answers(
+        folder / PREDICTIONS, folder / KNN_DIR / PREDICTIONS
+    )
+    sources = photo_sources(model["id"]) if record.unit == "photo" else corpus
+    print(f"{folder.name}: {model.height:,} texts")  # noqa: T201
+    return write_breakdown(folder, breakdown(model, knn_answers, sources, legend))
+
+
+def _published_record(folder: Path) -> RunRecord:  # pragma: no cover
+    written = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    return RunRecord(
+        landuse=written["landuse"],
+        task=written.get("task", "eunis"),
+        unit=written.get("unit", "sentence"),
+    )
+
+
+def _eunis_legend(folder: Path) -> Legend:  # pragma: no cover
+    legend_csv = folder / "eunis_legend_detailed.csv"
+    urllib.request.urlretrieve(settings.LEGEND_URL, legend_csv)  # noqa: S310
+    return load_legend(legend_table_from_csv(legend_csv))
+
+
 def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
     # The root card lists the pools in the order given; the first one leads.
     variants = [_variant(root) for root in args.roots]
@@ -841,13 +968,16 @@ def _token() -> str:  # pragma: no cover
     return os.environ.get("HF_TOKEN") or (Path.home() / ".hf_token").read_text().strip()
 
 
-def _commit(commit_operations: list, message: str) -> str:  # pragma: no cover
-    """Make one Hub commit and return its id."""
+def _commit(
+    commit_operations: list, message: str, parent: str | None = None
+) -> str:  # pragma: no cover
+    """Make one Hub commit and return its id, refused if ``parent`` is not the head."""
     info = HfApi(token=_token()).create_commit(
         settings.RESULTS_DATASET,
         repo_type="dataset",
         operations=commit_operations,
         commit_message=message,
+        parent_commit=parent,
     )
     return info.oid
 
