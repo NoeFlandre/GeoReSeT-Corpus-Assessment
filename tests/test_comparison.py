@@ -5,6 +5,7 @@ from dataclasses import replace
 import polars as pl
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.breakdown import breakdown
 from georeset_corpus_assessment.comparison import Variant, render_comparison
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
@@ -254,4 +255,97 @@ def test_at_a_glance_gives_each_eval_its_best_pool(legend: Legend) -> None:
     assert (
         f"| EUNIS habitats, corpus sentences | 1 | LFM2.5-2.6B, describes land use "
         f"| {scores} |"
+    ) in text
+
+
+def broken_down(legend: Legend, landuse: str = "yes") -> Variant:
+    """Return a pool with its per-source and gold tables."""
+    rows = make_results(legend)
+    sources = pl.DataFrame(
+        {"id": ["s0", "s1", "s2"], "source": ["wikipedia", "wikipedia", "website"]}
+    )
+    knn = rows.select("id", "gold_identifiers", "predicted").join(
+        pl.DataFrame({"k": [1, 5]}), how="cross"
+    )
+    return replace(
+        make_variant(legend, landuse, 10),
+        breakdown=breakdown(rows, knn, sources, legend),
+    )
+
+
+def test_scores_by_source_list_each_slice_with_its_size(legend: Legend) -> None:
+    text = render_comparison([broken_down(legend)])
+
+    assert "## Results" in text
+    assert "### Scores by source" in text
+    assert (
+        "| Pool | Source | Texts | Micro F1 | Macro F1 "
+        "| Neighbour texts | Neighbour micro F1 | Neighbour macro F1 |"
+    ) in text
+    # The model hits s0 and misses s1 (truncated); s2 is a miss on website.
+    assert "| LFM2.5-2.6B, describes land use | wikipedia | 2 | 0.667 | 0.667 " in text
+    assert "|  | website | 1 | 0.000 | 0.000 " in text
+
+
+def test_a_pool_without_neighbours_leaves_their_columns_empty(legend: Legend) -> None:
+    pool = broken_down(legend)
+    tables = pool.breakdown
+    assert tables is not None
+    no_knn = replace(
+        pool,
+        knn=None,
+        places=None,
+        breakdown=replace(
+            tables,
+            by_source=tables.by_source.filter(pl.col("method") == "model"),
+        ),
+    )
+
+    text = render_comparison([no_knn])
+
+    assert "| website | 1 | 0.000 | 0.000 | - | - | - |" in text
+
+
+def test_gold_classes_are_shared_out_per_pool(legend: Legend) -> None:
+    text = render_comparison([broken_down(legend), broken_down(legend, "no")])
+
+    assert "### Gold classes" in text
+    assert "| Class | LFM2.5-2.6B, describes land use | LFM2.5-2.6B, does not |" in text
+    assert "| `MA2` Littoral | 100.0% (3) | 100.0% (3) |" in text
+    assert "counted once per text that holds it" in text
+
+
+def test_a_class_missing_from_a_pool_shows_a_dash(legend: Legend) -> None:
+    pool = broken_down(legend)
+    tables = pool.breakdown
+    assert tables is not None
+    urban = pl.DataFrame(
+        [("model", 1, "URBAN", None, 2, 1.0, 1.0)],
+        schema=tables.gold_labels.schema,
+        orient="row",
+    )
+    other = replace(pool, breakdown=replace(tables, gold_labels=urban))
+
+    text = render_comparison([pool, other])
+
+    assert "| `MA2` Littoral | 100.0% (3) | - |" in text
+    assert "| `URBAN` | - | 100.0% (2) |" in text
+
+
+def test_pools_without_tables_have_no_breakdown_sections(legend: Legend) -> None:
+    text = render_comparison([make_variant(legend, "yes", 10)])
+
+    assert "### Scores by source" not in text
+    assert "### Gold classes" not in text
+    assert "-by-source" not in text
+
+
+def test_breakdown_tables_are_dataset_configs(legend: Legend) -> None:
+    text = render_comparison([broken_down(legend)])
+
+    assert (
+        "- config_name: eunis-sentences-yes-lfm-by-source\n"
+        "  data_files: eunis/sentences/yes/lfm/breakdown/by_source.parquet\n"
+        "- config_name: eunis-sentences-yes-lfm-gold-labels\n"
+        "  data_files: eunis/sentences/yes/lfm/breakdown/gold_labels.parquet\n"
     ) in text

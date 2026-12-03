@@ -1,5 +1,20 @@
 {
  "commands": {
+  "breakdowns": {
+   "handler": "_breakdowns",
+   "help": "Add per-source and gold tables to the published pools, one commit",
+   "snapshot": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--snapshot"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
   "control": {
    "handler": "_control",
    "help": "Run the controller loop",

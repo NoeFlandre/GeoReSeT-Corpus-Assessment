@@ -1,8 +1,9 @@
 """Score the collected results, write the card and publish everything in one commit.
 
-The answers go to ``predictions.parquet`` with ``metrics.parquet``, the maps and the
-README; each experiment folder given (``knn/``, ``knn_places/``) is uploaded under its
-name. The maps of a folder can also be redrawn alone from its published files.
+The answers go to ``predictions.parquet`` with ``metrics.parquet``, the maps, the
+per-source and gold tables (``breakdown/``) and the README; each experiment folder
+given (``knn/``, ``knn_places/``) is uploaded under its name. The maps of a folder
+can also be redrawn alone from its published files.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import polars as pl
 from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.breakdown import BY_SOURCE, GOLD_LABELS
 from georeset_corpus_assessment.card import (
     render,
     render_photo_card,
@@ -266,7 +268,8 @@ def stale_quality_deletions(
 
 
 def _made(out: Path, prefix: str) -> list[CommitOperationAdd]:
-    names = [name for name in (*EXTRAS, KNN_MAP, POLYGON_MAP) if (out / name).exists()]
+    made = (*EXTRAS, KNN_MAP, POLYGON_MAP, BY_SOURCE, GOLD_LABELS)
+    names = [name for name in made if (out / name).exists()]
     return [CommitOperationAdd(f"{prefix}{name}", str(out / name)) for name in names]
 
 

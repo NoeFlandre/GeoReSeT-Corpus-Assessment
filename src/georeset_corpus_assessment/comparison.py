@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.breakdown import BREAKDOWN_DIR, BY_SOURCE, GOLD_LABELS
 from georeset_corpus_assessment.card import (
     LEGEND_RECORD,
     WORLDCOVER_RECORD,
@@ -26,27 +27,32 @@ from georeset_corpus_assessment.knn import KS, SPLIT_RESOLUTION, TEST_SHARE, VOT
 from georeset_corpus_assessment.photos import CAPTIONERS
 from georeset_corpus_assessment.prompt import PROMPT_VERSION, WORLDCOVER_VERSION
 from georeset_corpus_assessment.publish import (
+    KNN_DIR,
     KNN_MAP,
     MAP,
+    PLACES_DIR,
     POLYGON_MAP,
     variant_prefix,
 )
 from georeset_corpus_assessment.worldcover import CLASSES as WORLDCOVER_CLASSES
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
+    from georeset_corpus_assessment.breakdown import Breakdown
     from georeset_corpus_assessment.card import KnnResults, PlaceResults
     from georeset_corpus_assessment.scoring import Summary
 
 CONFIG_FILES = (
     ("predictions", "predictions.parquet"),
     ("metrics", "metrics.parquet"),
-    ("knn-predictions", "knn/predictions.parquet"),
-    ("knn-neighbours", "knn/neighbours.parquet"),
-    ("knn-metrics", "knn/metrics.parquet"),
-    ("places-predictions", "knn_places/predictions.parquet"),
-    ("places-metrics", "knn_places/metrics.parquet"),
+    ("knn-predictions", f"{KNN_DIR}/predictions.parquet"),
+    ("knn-neighbours", f"{KNN_DIR}/neighbours.parquet"),
+    ("knn-metrics", f"{KNN_DIR}/metrics.parquet"),
+    ("places-predictions", f"{PLACES_DIR}/predictions.parquet"),
+    ("places-metrics", f"{PLACES_DIR}/metrics.parquet"),
+    ("by-source", BY_SOURCE),
+    ("gold-labels", GOLD_LABELS),
 )
 # The evals, in card order: (task, unit, heading).
 EVALS = (
@@ -79,6 +85,7 @@ class Variant:
 
     ``knn`` and ``places`` are ``None`` for a run that only has the model experiment.
     ``folder`` is the pool's folder on the Hub; empty means the land-use pool's.
+    ``breakdown`` holds its scores per source and gold class counts, once computed.
     """
 
     landuse: str
@@ -93,6 +100,7 @@ class Variant:
     task: str = "eunis"
     unit: str = "sentence"
     captioner: str = ""
+    breakdown: Breakdown | None = None
 
     @property
     def prefix(self) -> str:
@@ -210,7 +218,7 @@ No language model: a test text takes the classes of its k most similar texts **f
 ## Results
 
 {results_section(pools)}
-{relevance_section(pools)}{added}{pending_section(pending)}
+{relevance_section(pools)}{breakdown_section(pools)}{added}{pending_section(pending)}
 ## Maps
 
 Where each sample was drawn from: the texts per H3 cell, the places (polygons) the sentences are about, and, for nearest neighbours, the neighbour and test regions.
@@ -312,12 +320,145 @@ def glance_table(pools: list[Variant]) -> str:
 
 def results_section(pools: list[Variant]) -> str:
     """Return one table per eval that has pools, under its heading."""
-    groups = [(heading, _members(pools, task, unit)) for task, unit, heading in EVALS]
     return "\n\n".join(
         f"### {heading}\n\n{results_table(members)}"
-        for heading, members in groups
-        if members
+        for heading, members in _evals(pools)
     )
+
+
+def _evals(pools: list[Variant]) -> list[tuple[str, list[Variant]]]:
+    """Return the heading and the pools of each eval that has pools, in card order."""
+    groups = [(heading, _members(pools, task, unit)) for task, unit, heading in EVALS]
+    return [(heading, members) for heading, members in groups if members]
+
+
+_NONE = "-"
+
+
+def breakdown_section(pools: list[Variant]) -> str:
+    """Return the scores per source and the gold classes of each eval, or nothing.
+
+    Only pools whose tables are computed are shown.
+    """
+    groups = _evals([pool for pool in pools if pool.breakdown is not None])
+    if not groups:
+        return ""
+    by_source, gold = _per_eval(groups, source_table), _per_eval(groups, gold_table)
+    return f"""
+### Scores by source
+
+Micro and macro F1 at level 1 on the texts of each source alone: OpenStreetMap descriptions, websites, Wikipedia and Wikivoyage for the corpus, the photo platform for photos. These are slices of the runs above, not new samples: `Texts` gives the size of each slice, and a slice of a few dozen texts gives a noisy score. Nearest neighbours are at the k of the table above, on their own test set. Every level and k is in each folder's `breakdown/by_source.parquet`.
+
+{by_source}
+
+### Gold classes
+
+How often each level-1 class is the truth in each pool's sample: share of all class occurrences, then the number of texts. A sentence's truth holds every class that covers at least 10% of its polygon, so one sentence can hold several classes; each class is counted once per text that holds it. A photo has exactly one class. Every level, and the neighbours' test set, is in each folder's `breakdown/gold_labels.parquet`.
+
+{gold}
+"""
+
+
+def _per_eval(
+    groups: list[tuple[str, list[Variant]]], table: Callable[[list[Variant]], str]
+) -> str:
+    return "\n\n".join(f"#### {heading}\n\n{table(pools)}" for heading, pools in groups)
+
+
+def source_table(pools: list[Variant]) -> str:
+    """Return each pool's level-1 scores per source, model then neighbours."""
+    rows = [
+        row
+        for pool in pools
+        if pool.breakdown is not None
+        for row in _source_rows(pool, pool.breakdown.by_source)
+    ]
+    return markdown_table(
+        [
+            "Pool",
+            "Source",
+            "Texts",
+            "Micro F1",
+            "Macro F1",
+            "Neighbour texts",
+            "Neighbour micro F1",
+            "Neighbour macro F1",
+        ],
+        rows,
+    )
+
+
+def _source_rows(pool: Variant, by_source: pl.DataFrame) -> list[list[str]]:
+    level_one = by_source.filter(pl.col("level") == 1)
+    model = level_one.filter(pl.col("method") == "model")
+    knn = (
+        level_one.filter(
+            pl.col("method") == "knn", pl.col("k") == _best_k(pool.knn.metrics)
+        )
+        if pool.knn is not None
+        else level_one.clear()
+    )
+    return [
+        [
+            _pool_name(pool) if index == 0 else "",
+            row["source"],
+            *_slice(row),
+            *_slice(
+                next(
+                    iter(knn.filter(pl.col("source") == row["source"]).to_dicts()), None
+                )
+            ),
+        ]
+        for index, row in enumerate(model.to_dicts())
+    ]
+
+
+def _slice(row: dict[str, object] | None) -> list[str]:
+    if row is None:
+        return [_NONE] * 3
+    return [f"{row['texts']:,}", f"{row['micro_f1']:.3f}", f"{row['macro_f1']:.3f}"]
+
+
+def gold_table(pools: list[Variant]) -> str:
+    """Return the level-1 gold classes of the pools' samples, most frequent first."""
+    tables = [(pool, pool.breakdown) for pool in pools if pool.breakdown is not None]
+    gold = [_level_one_gold(table) for _, table in tables]
+    names = [_pool_name(pool) for pool, _ in tables]
+    return markdown_table(["Class", *names], _gold_rows(gold))
+
+
+def _gold_rows(gold: list[pl.DataFrame]) -> list[list[str]]:
+    """Return one row per class: its label, then its share in each pool."""
+    return [
+        [_class_label(identifier, name), *(_share(frame, identifier) for frame in gold)]
+        for identifier, name in _classes(gold)
+    ]
+
+
+def _classes(gold: list[pl.DataFrame]) -> list[tuple[str, str | None]]:
+    """Return the classes of every pool, the most texts first."""
+    classes = (
+        pl.concat(gold)
+        .group_by("identifier", "name")
+        .agg(pl.col("texts").sum())
+        .sort(["texts", "identifier"], descending=[True, False])
+    )
+    return [(identifier, name) for identifier, name, _ in classes.iter_rows()]
+
+
+def _level_one_gold(tables: Breakdown) -> pl.DataFrame:
+    return tables.gold_labels.filter(pl.col("sample") == "model", pl.col("level") == 1)
+
+
+def _class_label(identifier: str, name: str | None) -> str:
+    return f"`{identifier}` {name}" if name else f"`{identifier}`"
+
+
+def _share(gold: pl.DataFrame, identifier: str) -> str:
+    found = gold.filter(pl.col("identifier") == identifier)
+    if found.is_empty():
+        return _NONE
+    return f"{found['share'][0]:.1%} ({found['texts'][0]:,})"
 
 
 def relevance_section(pools: list[Variant]) -> str:
@@ -522,12 +663,11 @@ def configs_for(variant: Variant) -> str:
 def _config_files(variant: Variant) -> list[tuple[str, str]]:
     """Return the (experiment, file) pairs that the pool has."""
     has = {
-        "predictions": True,
-        "metrics": True,
-        "knn": variant.knn is not None,
-        "places": variant.places is not None,
+        KNN_DIR: variant.knn is not None,
+        PLACES_DIR: variant.places is not None,
+        BREAKDOWN_DIR: variant.breakdown is not None,
     }
-    return [item for item in CONFIG_FILES if has[item[0].split("-")[0]]]
+    return [item for item in CONFIG_FILES if has.get(item[1].rpartition("/")[0], True)]
 
 
 def _default_flag(variant: Variant, experiment: str) -> str:

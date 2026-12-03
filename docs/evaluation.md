@@ -25,7 +25,15 @@ on abaca too (`scripts/g5k/check.sh`).
 4. **Score** (`georeset-assess finalize`): micro and macro F1 at levels 1, 2 and 3 on
    the first 1,000, 10,000 and 100,000 positions, against an always-most-frequent
    baseline. A parent class is positive when any of its children is positive.
-   The record in `summary.json` names the model and its revision.
+   The record in `summary.json` names the model and its revision. The same step
+   slices the answers, with no new run, into `breakdown/by_source.parquet` (micro
+   and macro F1 and the number of texts per source, at every level, for the model
+   and the nearest neighbours at every k) and `breakdown/gold_labels.parquet` (how
+   often each class is the truth, at every level, in the model's sample and the
+   neighbours' test set). A sentence's source is its corpus source (`wikipedia`,
+   `website`, `wikivoyage`, `osm_description`), looked up once in the corpus and
+   kept in the root's `sources.parquet`; a photo's is its platform. A sentence can
+   hold several gold classes: each one is counted once per sentence that holds it.
 5. **Publish** (`georeset-assess publish`): one Hub folder per pool, named after the
    pool and the model that labelled it (`eunis/sentences/yes/lfm/`, `eunis/sentences/no/lfm/`,
    `eunis/sentences/yes/gemma/`; photo and WorldCover runs name their own folder). Each
@@ -37,9 +45,15 @@ on abaca too (`scripts/g5k/check.sh`).
    and tags the commit when `--tag` is given.
    `georeset-assess refresh-card [--pending "<run still to come>" ...]` rebuilds the
    root card from the pools already on the Hub, reading only their small files
-   (summaries, metrics, nearest-neighbour scores). Sections and dataset configs that
+   (summaries, metrics, nearest-neighbour scores, per-source and gold tables), and
+   adds a "Scores by source" and a "Gold classes" table per eval for the pools
+   that have them. Sections and dataset configs that
    other runs added, such as the text quality audit, are kept as they are. The
    commit is refused if the card changed while it was being rebuilt.
+   `georeset-assess breakdowns --snapshot <dir>` adds the two `breakdown/` tables to
+   every published pool that lacks them: one download of the answers, one pass over
+   the corpus for the sentence sources, one commit, refused if the dataset moved
+   meanwhile. Run `refresh-card` after it.
 6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):
    every map of every folder is drawn by one function (`worldmap.plot`), in one
    design: a dark plate carrée frame with the 2:1 shape of the world, the title

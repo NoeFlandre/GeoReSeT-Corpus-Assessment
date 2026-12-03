@@ -34,7 +34,8 @@ class Summary:
     baseline_share: float
 
 
-def _label_sets(column: pl.Series) -> list[frozenset[str]]:
+def label_sets(column: pl.Series) -> list[frozenset[str]]:
+    """Return each row's labels as a set."""
     return [frozenset(values) for values in column.to_list()]
 
 
@@ -45,7 +46,7 @@ def _mean_length(column: pl.Series) -> float:
 def most_frequent_gold(results: pl.DataFrame) -> tuple[str, float]:
     """Return the most frequent gold class and the share of sentences that have it."""
     counts: Counter[str] = Counter()
-    for labels in _label_sets(results["gold_identifiers"]):
+    for labels in label_sets(results["gold_identifiers"]):
         counts.update(labels)
     label, count = min(counts.items(), key=lambda item: (-item[1], item[0]))
     return label, count / results.height
@@ -80,8 +81,8 @@ def score_rows(
     rows: pl.DataFrame, legend: Legend, baseline: str
 ) -> list[dict[str, object]]:
     """Score ``predicted`` and the one-class baseline against the gold, per level."""
-    gold = _label_sets(rows["gold_identifiers"])
-    model = score_levels(legend, gold, _label_sets(rows["predicted"]))
+    gold = label_sets(rows["gold_identifiers"])
+    model = score_levels(legend, gold, label_sets(rows["predicted"]))
     guess = score_levels(legend, gold, [frozenset({baseline})] * rows.height)
     return [
         {

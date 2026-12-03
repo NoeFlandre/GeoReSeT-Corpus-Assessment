@@ -23,6 +23,9 @@ def test_operations_put_every_upload_under_the_variant_folder(tmp_path: Path) ->
     (out / "predictions.parquet").write_bytes(b"x")
     (out / "metrics.parquet").write_bytes(b"m")
     (out / "README.md").write_text("card", encoding="utf-8")
+    (out / "breakdown").mkdir()
+    (out / "breakdown" / "by_source.parquet").write_bytes(b"s")
+    (out / "breakdown" / "gold_labels.parquet").write_bytes(b"g")
     knn = tmp_path / "knn"
     knn.mkdir()
     (knn / "metrics.parquet").write_bytes(b"k")
@@ -34,6 +37,8 @@ def test_operations_put_every_upload_under_the_variant_folder(tmp_path: Path) ->
 
     assert paths == [
         "eunis/sentences/no/lfm/README.md",
+        "eunis/sentences/no/lfm/breakdown/by_source.parquet",
+        "eunis/sentences/no/lfm/breakdown/gold_labels.parquet",
         "eunis/sentences/no/lfm/knn/metrics.parquet",
         "eunis/sentences/no/lfm/metrics.parquet",
         "eunis/sentences/no/lfm/predictions.parquet",
