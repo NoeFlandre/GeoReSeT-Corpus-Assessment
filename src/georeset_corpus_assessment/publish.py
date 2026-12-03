@@ -52,7 +52,7 @@ KEPT_AT_ROOT = ("README.md", ".gitattributes")
 EUNIS_FOLDER = "eunis/"
 WORLDCOVER_FOLDER = "worldcover/"
 QUALITY_FOLDER = "quality/"
-# Everything the dataset keeps, besides the root files: anything else is an earlier layout.
+# What the dataset keeps besides the root files; anything else is an earlier layout.
 TOP_FOLDERS = (EUNIS_FOLDER, WORLDCOVER_FOLDER, QUALITY_FOLDER)
 
 
@@ -197,17 +197,19 @@ def redraw_operations(
 
 
 def variant_prefix(landuse: str, labelling_round: str = settings.DEFAULT_ROUND) -> str:
-    """Return the folder of one EUNIS sentence pool: eunis/sentences/<yes|no>/<model>/."""
-    return f"{EUNIS_FOLDER}sentences/{landuse}/{settings.ROUND_FOLDERS.get(labelling_round, labelling_round)}/"
+    """Return the folder of one EUNIS pool: eunis/sentences/<yes|no>/<model>/."""
+    model = settings.ROUND_FOLDERS.get(labelling_round, labelling_round)
+    return f"{EUNIS_FOLDER}sentences/{landuse}/{model}/"
 
 
 def worldcover_folder(landuse: str, labelling_round: str) -> str:
-    """Return the folder of a WorldCover sentence run: worldcover/sentences/<yes|no>/<model>."""
-    return f"{WORLDCOVER_FOLDER}sentences/{landuse}/{settings.ROUND_FOLDERS[labelling_round]}"
+    """Return the folder of a WorldCover run: worldcover/sentences/<yes|no>/<model>."""
+    model = settings.ROUND_FOLDERS[labelling_round]
+    return f"{WORLDCOVER_FOLDER}sentences/{landuse}/{model}"
 
 
 def photo_folder(captioner: str, task: str) -> str:
-    """Return the folder of a photo run: eunis/photos/<captioner>, or worldcover/photos/<captioner>."""
+    """Return a photo run's folder: eunis/photos/<captioner> or worldcover/photos/<captioner>."""
     top = WORLDCOVER_FOLDER if task == "worldcover" else EUNIS_FOLDER
     return f"{top}photos/{captioner}"
 
@@ -232,7 +234,7 @@ def legacy_deletions(paths: Iterable[str]) -> list[CommitOperationDelete]:
 
 
 def _is_legacy(path: str) -> bool:
-    """Return True for a file outside the layout: an earlier folder, or a root file a folder replaces."""
+    """Return True for a file outside the layout: an earlier folder or a stale root file."""
     if path in KEPT_AT_ROOT:
         return False
     return not path.startswith(TOP_FOLDERS)
