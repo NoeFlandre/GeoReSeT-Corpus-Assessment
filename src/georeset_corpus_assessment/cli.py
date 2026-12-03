@@ -102,6 +102,7 @@ from georeset_corpus_assessment.publish import (
     finalize,
     legacy_deletions,
     operations,
+    photo_folder,
     redraw_operations,
     worldcover_folder,
 )
@@ -525,10 +526,9 @@ def _photo_root(args: argparse.Namespace) -> None:  # pragma: no cover
     pl.read_parquet(args.prepared / "pool.parquet").write_parquet(
         args.root / "pool.parquet"
     )
-    folder = f"photos-{args.captioner}"
+    folder = photo_folder(args.captioner, args.task)
     if args.task == "worldcover":
         worldcover_legend().write_parquet(args.root / "legend.parquet")
-        folder = f"worldcover-{folder}"
     else:
         shutil.copyfile(args.legend, args.root / "legend.parquet")
     record = {
@@ -914,7 +914,7 @@ def _write_folder_breakdown(
         folder / PREDICTIONS, folder / KNN_DIR / PREDICTIONS
     )
     sources = photo_sources(model["id"]) if record.unit == "photo" else corpus
-    print(f"{folder.name}: {model.height:,} texts")  # noqa: T201
+    print(f"{folder}: {model.height:,} texts")  # noqa: T201
     return write_breakdown(folder, breakdown(model, knn_answers, sources, legend))
 
 

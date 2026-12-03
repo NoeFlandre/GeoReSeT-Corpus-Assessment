@@ -51,14 +51,11 @@ KNN_DIR = "knn"
 PLACES_DIR = "knn_places"
 EXTRAS = (PREDICTIONS, "metrics.parquet", "README.md", SUMMARY, MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
-WORLDCOVER_FOLDER = "worldcover-"
-VARIANT_FOLDER = "landuse-"
-PHOTO_FOLDER = "photos-"
+EUNIS_FOLDER = "eunis/"
+WORLDCOVER_FOLDER = "worldcover/"
 QUALITY_FOLDER = "quality/"
-# Folders of earlier names, removed by the next publish of the comparison.
-RETIRED_FOLDERS = ("landuse-yes-gemma4-e4b-p2fb4856/", "landuse-yes/", "landuse-no/")
-# The answers were once one file per work item, in each folder's ``data/``.
-RETIRED_SUBFOLDER = "/data/"
+# What the dataset keeps besides the root files; anything else is an earlier layout.
+TOP_FOLDERS = (EUNIS_FOLDER, WORLDCOVER_FOLDER, QUALITY_FOLDER)
 
 
 def result_files(results: Path) -> list[Path]:
@@ -181,17 +178,17 @@ def redraw_operations(
 
     Each folder's maps come from its published files: ``predictions.parquet``,
     ``summary.json`` and ``knn/regions.parquet``. The places map needs the
-    folder's polygons, given in ``shapes`` by folder name.
+    folder's polygons, given in ``shapes`` by folder path.
     """
     uploads = []
-    for summary in sorted(snapshot.glob(f"*/{SUMMARY}")):
+    for summary in sorted(snapshot.glob(f"**/{SUMMARY}")):
         folder = summary.parent
         regions = folder / "knn" / "regions.parquet"
         maps = Maps(
             land,
             json.loads(summary.read_text(encoding="utf-8")).get("unit", "sentence"),
             pl.read_parquet(regions) if regions.exists() else None,
-            shapes.get(folder.name, ()),
+            shapes.get(folder.relative_to(snapshot).as_posix(), ()),
         )
         rows = pl.read_parquet(folder / PREDICTIONS, columns=["cell", "lon", "lat"])
         uploads += [
@@ -202,16 +199,21 @@ def redraw_operations(
 
 
 def variant_prefix(landuse: str, labelling_round: str = settings.DEFAULT_ROUND) -> str:
-    """Return the folder of one land-use pool: the pool, then the labelling model."""
-    suffix = settings.ROUND_FOLDERS.get(labelling_round, labelling_round)
-    return f"{VARIANT_FOLDER}{landuse}-{suffix}/"
+    """Return the folder of one EUNIS pool: eunis/sentences/<yes|no>/<model>/."""
+    model = settings.ROUND_FOLDERS.get(labelling_round, labelling_round)
+    return f"{EUNIS_FOLDER}sentences/{landuse}/{model}/"
 
 
 def worldcover_folder(landuse: str, labelling_round: str) -> str:
-    """Return the Hub folder of a WorldCover run: yes runs keep their old names."""
-    short = settings.ROUND_FOLDERS[labelling_round]
-    pool = "" if landuse == "yes" else f"{landuse}-"
-    return f"{WORLDCOVER_FOLDER}{pool}{short}"
+    """Return the folder of a WorldCover run: worldcover/sentences/<yes|no>/<model>."""
+    model = settings.ROUND_FOLDERS[labelling_round]
+    return f"{WORLDCOVER_FOLDER}sentences/{landuse}/{model}"
+
+
+def photo_folder(captioner: str, task: str) -> str:
+    """Return a photo run's folder: eunis/photos/<captioner>, or the WorldCover one."""
+    top = WORLDCOVER_FOLDER if task == "worldcover" else EUNIS_FOLDER
+    return f"{top}photos/{captioner}"
 
 
 def operations(
@@ -234,14 +236,10 @@ def legacy_deletions(paths: Iterable[str]) -> list[CommitOperationDelete]:
 
 
 def _is_legacy(path: str) -> bool:
-    """Return True for a retired folder's file, a per-item file, or a root file."""
-    if path.startswith(RETIRED_FOLDERS) or RETIRED_SUBFOLDER in path:
-        return True
+    """Return True for a file outside the layout: an earlier folder, or a stale file."""
     if path in KEPT_AT_ROOT:
         return False
-    return not path.startswith(
-        (VARIANT_FOLDER, PHOTO_FOLDER, WORLDCOVER_FOLDER, QUALITY_FOLDER)
-    )
+    return not path.startswith(TOP_FOLDERS)
 
 
 def comparison_operations(readme: str) -> list[CommitOperationAdd]:

@@ -35,18 +35,26 @@ if TYPE_CHECKING:
 
 # The pools of the root card, in the order it lists them.
 ROOT_POOLS = (
-    "landuse-yes-lfm",
-    "landuse-no-lfm",
-    "landuse-yes-gemma",
-    "landuse-no-gemma",
-    "photos-gemma",
-    "photos-lfm",
-    "worldcover-lfm",
-    "worldcover-no-lfm",
-    "worldcover-gemma",
-    "worldcover-no-gemma",
-    "worldcover-photos-gemma",
-    "worldcover-photos-lfm",
+    "eunis/sentences/yes/lfm",
+    "eunis/sentences/no/lfm",
+    "eunis/sentences/yes/gemma",
+    "eunis/sentences/no/gemma",
+    "eunis/photos/gemma",
+    "eunis/photos/lfm",
+    "worldcover/sentences/yes/lfm",
+    "worldcover/sentences/no/lfm",
+    "worldcover/sentences/yes/gemma",
+    "worldcover/sentences/no/gemma",
+    "worldcover/photos/gemma",
+    "worldcover/photos/lfm",
+    "eunis/sentences/translated/lfm",
+    "eunis/sentences/translated/gemma",
+    "eunis/sentences/matched/lfm",
+    "eunis/sentences/matched/gemma",
+    "worldcover/sentences/translated/lfm",
+    "worldcover/sentences/translated/gemma",
+    "worldcover/sentences/matched/lfm",
+    "worldcover/sentences/matched/gemma",
 )
 METRICS = "metrics.parquet"
 REGIONS = "regions.parquet"
@@ -67,7 +75,7 @@ _CONFIG = re.compile(r"^- config_name: (\S+)\n(?:  .*\n)*", re.MULTILINE)
 _CONFIGS = "configs:\n"
 
 
-def hub_variant(folder: Path) -> Variant:
+def hub_variant(folder: Path, name: str | None = None) -> Variant:
     """Return the pool whose files the Hub keeps in ``folder``."""
     record = json.loads((folder / SUMMARY).read_text(encoding="utf-8"))
     knn, places = folder / KNN_DIR, folder / PLACES_DIR
@@ -86,7 +94,7 @@ def hub_variant(folder: Path) -> Variant:
         else None,
         labelling_round=record.get("labelling_round", settings.DEFAULT_ROUND),
         polygon_map=(folder / POLYGON_MAP).exists(),
-        folder=f"{folder.name}/",
+        folder=f"{name or folder.name}/",
         task=record.get("task", "eunis"),
         unit=record.get("unit", "sentence"),
         captioner=record.get("captioner", ""),
@@ -132,7 +140,9 @@ def publish_root_card(pending: Sequence[str]) -> str:  # pragma: no cover
             )
         )
     )
-    pools = [hub_variant(root / name) for name in ROOT_POOLS if (root / name).is_dir()]
+    pools = [
+        hub_variant(root / name, name) for name in ROOT_POOLS if (root / name).is_dir()
+    ]
     card = refresh_card(
         (root / "README.md").read_text(encoding="utf-8"), pools, pending
     )

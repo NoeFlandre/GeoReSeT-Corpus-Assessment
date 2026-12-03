@@ -35,8 +35,8 @@ on abaca too (`scripts/g5k/check.sh`).
    kept in the root's `sources.parquet`; a photo's is its platform. A sentence can
    hold several gold classes: each one is counted once per sentence that holds it.
 5. **Publish** (`georeset-assess publish`): one Hub folder per pool, named after the
-   pool and the model that labelled it (`landuse-yes-lfm/`, `landuse-no-lfm/`,
-   `landuse-yes-gemma/`; photo and WorldCover runs name their own folder). Each
+   pool and the model that labelled it (`eunis/sentences/yes/lfm/`, `eunis/sentences/no/lfm/`,
+   `eunis/sentences/yes/gemma/`; photo and WorldCover runs name their own folder). Each
    folder has `predictions.parquet` (one row per sentence), `metrics.parquet`,
    `summary.json`, the maps, the experiments that ran and the card.
    `georeset-assess publish-comparison --roots <lfm-yes> <lfm-no> [<other-yes>] [--tag vX.Y]`
