@@ -157,7 +157,9 @@ def test_refresh_drops_a_carried_over_config_whose_files_are_gone(
     live, pools = live_card(tmp_path, legend)
     live = live.replace(
         "configs:\n",
-        "configs:\n- config_name: landuse-yes-lfm-metrics\n  data_files: landuse-yes-lfm/metrics.parquet\n",
+        "configs:\n"
+        "- config_name: landuse-yes-lfm-metrics\n"
+        "  data_files: landuse-yes-lfm/metrics.parquet\n",
         1,
     )
 
