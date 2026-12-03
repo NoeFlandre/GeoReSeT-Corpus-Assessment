@@ -15,7 +15,7 @@ from georeset_corpus_assessment.labelling import Label, label_polygon, point_cod
 from georeset_corpus_assessment.pool import GOLD_MIN_SHARE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
     from shapely.geometry.base import BaseGeometry
@@ -171,9 +171,13 @@ def _map_chunks[C, T](
     from concurrent.futures import ProcessPoolExecutor  # noqa: PLC0415
 
     if workers == 1:
-        return [item for chunk in chunks for item in work(chunk)]
+        return _flatten(map(work, chunks))
     with ProcessPoolExecutor(workers) as pool:
-        return [item for part in pool.map(work, chunks) for item in part]
+        return _flatten(pool.map(work, chunks))
+
+
+def _flatten[T](parts: Iterable[list[T]]) -> list[T]:
+    return [item for part in parts for item in part]
 
 
 def _point_chunk(chunk: tuple[list[float], list[float], str]) -> list[int | None]:
