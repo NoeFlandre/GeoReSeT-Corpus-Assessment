@@ -1,10 +1,12 @@
 """The text quality section of the root card, and its splice into the live card."""
 
+from pathlib import Path
+
 import polars as pl
 import pytest
 
 from georeset_corpus_assessment.comparison import splice_quality
-from georeset_corpus_assessment.publish import legacy_deletions
+from georeset_corpus_assessment.publish import legacy_deletions, quality_operations
 from georeset_corpus_assessment.quality import METRICS
 from georeset_corpus_assessment.quality_report import quality_section
 
@@ -100,3 +102,23 @@ def test_quality_files_are_kept_when_the_root_card_is_republished() -> None:
     deletions = legacy_deletions(["quality/summary.csv", "quality/boxplot-words.png"])
 
     assert deletions == []
+
+
+def test_quality_operations_uploads_the_summary_and_boxplots_under_quality(
+    tmp_path: Path,
+) -> None:
+    for name in (
+        "summary.csv",
+        "boxplot-words.png",
+        "boxplot-mtld.png",
+        "scores.parquet",
+    ):
+        (tmp_path / name).write_bytes(b"x")
+
+    operations = quality_operations(tmp_path)
+
+    assert [operation.path_in_repo for operation in operations] == [
+        "quality/summary.csv",
+        "quality/boxplot-mtld.png",
+        "quality/boxplot-words.png",
+    ]
