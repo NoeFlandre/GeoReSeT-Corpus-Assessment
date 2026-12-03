@@ -7,6 +7,10 @@ import polars as pl
 
 GOLD_MIN_SHARE = 0.1
 H3_RESOLUTION = 5
+# Where a sentence's English comes from (the corpus' ``translation`` column): written
+# in English, or machine-translated into English by NLLB-200.
+ORIGINAL = "original"
+NLLB = "nllb"
 
 
 def landuse_ids(decisions: pl.DataFrame, decision: str) -> pl.DataFrame:
@@ -14,25 +18,37 @@ def landuse_ids(decisions: pl.DataFrame, decision: str) -> pl.DataFrame:
     return decisions.filter(pl.col("decision") == decision).select("id")
 
 
-def select_sentences(sentences: pl.DataFrame, landuse: pl.DataFrame) -> pl.DataFrame:
-    """Keep original English land-use sentences linked to exactly one polygon.
+def select_sentences(
+    sentences: pl.DataFrame, landuse: pl.DataFrame, translation: str = ORIGINAL
+) -> pl.DataFrame:
+    """Keep the land-use sentences of one ``translation`` linked to exactly one polygon.
 
-    ``landuse`` holds the ids of the land-use sentences (see ``landuse_ids``).
+    ``landuse`` holds the ids of the land-use sentences (see ``landuse_ids``). With
+    ``NLLB``, ``text`` is the English translation (the corpus' ``text_en``), and the
+    sentence as written and its NLLB source language are kept as ``source_text`` and
+    ``language``.
     """
-    return (
-        sentences.join(landuse, on="id", how="semi")
-        .filter(
-            (pl.col("translation") == "original")
-            & (pl.col("polygon_ids").list.len() == 1),
-        )
-        .select(
-            "id",
-            "text",
-            "region",
-            "lat",
-            "lon",
-            pl.col("polygon_ids").list.first().alias("polygon_id"),
-        )
+    kept = sentences.join(landuse, on="id", how="semi").filter(
+        (pl.col("translation") == translation)
+        & (pl.col("polygon_ids").list.len() == 1),
+    )
+    source = (
+        []
+        if translation == ORIGINAL
+        else [
+            pl.col("text").alias("source_text"),
+            pl.col("translation_language").alias("language"),
+        ]
+    )
+    text = pl.col("text") if translation == ORIGINAL else pl.col("text_en")
+    return kept.select(
+        "id",
+        text.alias("text"),
+        "region",
+        "lat",
+        "lon",
+        pl.col("polygon_ids").list.first().alias("polygon_id"),
+        *source,
     )
 
 

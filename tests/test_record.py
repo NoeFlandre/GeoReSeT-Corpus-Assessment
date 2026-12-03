@@ -48,3 +48,21 @@ def test_the_labelling_round_names_the_landuse_folder(tmp_path: Path) -> None:
 def test_unknown_keys_are_ignored(tmp_path: Path) -> None:
     write_record(tmp_path, {"landuse": "yes", "note": "kept by hand"})
     assert RunRecord.read(tmp_path) == RunRecord(landuse="yes")
+
+
+def test_a_translated_root_records_its_sentences_and_pool_size(
+    tmp_path: Path,
+) -> None:
+    written = {
+        "pool": 1234,
+        "landuse": "yes",
+        "round": GEMMA,
+        "task": "worldcover",
+        "sentences": "translated",
+        "folder": "worldcover-translated-gemma",
+    }
+    write_record(tmp_path, written)
+    record = RunRecord.read(tmp_path)
+    assert (record.sentences, record.pool) == ("translated", 1234)
+    assert record.prefix == "worldcover-translated-gemma/"
+    assert RunRecord(landuse="yes").sentences == "original"

@@ -1,8 +1,10 @@
 """The photo card, a run's folder names, and a root cleanup that keeps photo folders."""
 
+import polars as pl
+
 from georeset_corpus_assessment.card import render_photo_card, takeaway
 from georeset_corpus_assessment.legend import Legend
-from georeset_corpus_assessment.publish import legacy_deletions
+from georeset_corpus_assessment.publish import legacy_deletions, sentences_folder
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
 from support import make_results
 
@@ -118,6 +120,26 @@ def test_worldcover_card_of_a_no_pool_says_not_land_use(legend: Legend) -> None:
     assert "marked as not describing land use by LFM2.5-2.6B" in text
 
 
+def test_worldcover_card_of_a_translated_run_has_its_languages(
+    legend: Legend,
+) -> None:
+    from georeset_corpus_assessment.publish import CardInputs, _card  # noqa: PLC0415
+    from georeset_corpus_assessment.scoring import language_scores  # noqa: PLC0415
+
+    rows = make_results(legend).with_columns(
+        pl.Series("language", ["fra_Latn", "deu_Latn", "deu_Latn"])
+    )
+    metrics = score_prefixes(rows, legend, prefixes=(3,))
+    languages = language_scores(rows, legend, ["deu_Latn", "fra_Latn"], "URBAN")
+    inputs = CardInputs(
+        legend, [], 10, landuse="yes", task="worldcover", sentences="translated"
+    )
+    text = _card(metrics, summarize(rows), inputs, languages)
+    assert "sentences labelled by LFM2.5-2.6B, translated" in text
+    assert "| `deu_Latn` | 2 |" in text
+    assert "L2 micro F1" not in text
+
+
 def test_legacy_cleanup_keeps_worldcover_folders() -> None:
     deleted = legacy_deletions(["worldcover-lfm/README.md"])
     assert deleted == []
@@ -147,3 +169,13 @@ def test_card_of_a_worldcover_photo_run_is_a_worldcover_photo_card(
     assert "sentences labelled by" not in text
     assert "EUNIS" not in text
     assert "| 2 |" not in text
+
+
+def test_translated_and_matched_runs_name_their_folders() -> None:
+    gemma = "gemma4-e4b-p2fb4856"
+    assert sentences_folder("eunis", "translated", gemma) == (
+        "landuse-yes-translated-gemma"
+    )
+    lfm = "lfm25-dspark-p2fb4856"
+    assert sentences_folder("worldcover", "matched", lfm) == "worldcover-matched-lfm"
+    assert legacy_deletions(["landuse-yes-matched-lfm/README.md"]) == []

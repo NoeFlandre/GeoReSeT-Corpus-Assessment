@@ -5,7 +5,7 @@
 #     "bash gr-eval/code/scripts/g5k/run.sh knn"
 # The command gets --root gr-eval appended.
 set -euo pipefail
-source "$HOME/gr-eval/code/scripts/g5k/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 W="/tmp/gr-run-$OAR_JOB_ID"
 trap 'rm -rf "$W"' EXIT
 unpack_env "$W"

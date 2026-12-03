@@ -39,6 +39,24 @@ KEPT = {
     "yes": "marked as describing land use",
     "no": "marked as not describing land use",
 }
+# Where a run's English comes from: (title suffix, the sentences kept).
+SENTENCES = {
+    "original": ("", "sentences written in English"),
+    "translated": (
+        ", translated",
+        (
+            "sentences written in other languages and machine-translated into "
+            "English with NLLB-200 3.3B (the corpus' `text_en`)"
+        ),
+    ),
+    "matched": (
+        ", English in the translated cells",
+        (
+            "sentences written in English, in the H3 cells of the matching "
+            "translated sample"
+        ),
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -324,21 +342,27 @@ def front_matter(configs: str = "") -> str:
 
 
 PHOTO_DATASET = settings.PHOTO_DATASET
+# Scores per source language, for the runs on translated sentences.
+LANGUAGES = "languages.parquet"
 WORLDCOVER_RECORD = "https://esa-worldcover.org/en/data-access"
 
 
-def render_worldcover_card(
+def render_worldcover_card(  # noqa: PLR0913
     metrics: pl.DataFrame,
     summary: Summary,
     pool: int,
     labelling_round: str,
     landuse: str,
+    *,
+    sentences: str = "original",
+    languages: pl.DataFrame | None = None,
 ) -> str:
     """Return the full README of one WorldCover run: one level, eleven classes."""
     labeller = settings.LABELLER_NAMES.get(labelling_round, labelling_round)
+    suffix, kept = SENTENCES[sentences]
     top = metrics.filter(pl.col("level") == 1)
     body = f"""
-# GeoReSeT Corpus Assessment: WorldCover, sentences labelled by {labeller}
+# GeoReSeT Corpus Assessment: WorldCover, sentences labelled by {labeller}{suffix}
 
 How well does a language model name the land cover a sentence describes, worldwide? Each sentence is checked against [ESA WorldCover 2021]({WORLDCOVER_RECORD}), a 10 m land-cover map of the whole world with eleven classes. This eval is separate from the EUNIS one: it has its own prompt and its own sample.
 
@@ -354,14 +378,14 @@ How well does a language model name the land cover a sentence describes, worldwi
 ## Sentences
 
 - **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(settings.SOURCE_DATASET_REVISION)}`.
-- **Kept:** sentences written in English, {KEPT[landuse]} by {labeller}, linked to exactly one polygon, anywhere in the world: {pool:,} sentences.
+- **Kept:** {kept}, {KEPT[landuse]} by {labeller}, linked to exactly one polygon, anywhere in the world: {pool:,} sentences.
 - **Sample:** the corpus sampler (round-robin over H3 cells, seed {settings.SEED}), keeping the first {summary.sentences:,} sentences whose polygon has a WorldCover class.
 - **Model:** `{settings.MODEL_ID}`, revision `{_short(settings.MODEL_REVISION)}`, {settings.DTYPE}, prompt `worldcover-zero-shot-v1`.
 
 ## Results
 
 {results_section(top, summary)}
-"""
+{language_section(languages, (1,))}"""
     return front_matter() + body
 
 
@@ -443,6 +467,45 @@ How much does a photo's caption tell about {about.question}
     return front_matter() + body
 
 
+_F1 = ("micro", "macro")
+
+
+def language_table(scores: pl.DataFrame, levels: Sequence[int]) -> str:
+    """Return one row per source language: its sentences and F1 at each level."""
+    header = ["Language", "Sentences"] + [
+        f"L{level} {metric} F1" for level in levels for metric in _F1
+    ]
+    languages = scores["language"].unique(maintain_order=True).to_list()
+    rows = [_language_row(scores, language, levels) for language in languages]
+    return markdown_table(header, rows)
+
+
+def _language_row(
+    scores: pl.DataFrame, language: str, levels: Sequence[int]
+) -> list[str]:
+    own = scores.filter(pl.col("language") == language).sort("level")
+    kept = own.filter(pl.col("level").is_in(list(levels)))
+    cells = [
+        f"{value:.3f}"
+        for row in kept.iter_rows(named=True)
+        for value in (row["micro_f1"], row["macro_f1"])
+    ]
+    return [f"`{language}`", f"{own['sentences'][0]:,}", *cells]
+
+
+def language_section(scores: pl.DataFrame | None, levels: Sequence[int]) -> str:
+    """Return the scores of the most common source languages, or nothing."""
+    if scores is None:
+        return ""
+    return f"""
+### By source language
+
+The same answers, split by the language each sentence was translated from (the {scores["language"].n_unique()} most common; all in `{LANGUAGES}`):
+
+{language_table(scores, levels)}
+"""
+
+
 def experiment_sections(knn: KnnResults | None, places: PlaceResults | None) -> str:
     """Return the sections of the nearest-neighbour experiments that ran."""
     return (knn_section(knn) if knn else "") + (place_section(places) if places else "")
@@ -458,8 +521,11 @@ def render(  # noqa: PLR0913
     places: PlaceResults | None = None,
     landuse: str = "yes",
     labelling_round: str = settings.DEFAULT_ROUND,
+    sentences: str = "original",
+    languages: pl.DataFrame | None = None,
 ) -> str:
     """Return the full README of one land-use pool's results."""
+    suffix, kept = SENTENCES[sentences]
     counts = level_counts(legend)
     finest = candidates(legend)
     broad, example = _broad_and_example(finest)
@@ -470,7 +536,7 @@ def render(  # noqa: PLR0913
         else f", labelled by {settings.LABELLER_NAMES.get(labelling_round, labelling_round)}"
     )
     body = f"""
-# GeoReSeT Corpus Assessment: land use = {landuse}{labeller}
+# GeoReSeT Corpus Assessment: land use = {landuse}{labeller}{suffix}
 
 How much does a sentence about a place tell about the habitat there? Three experiments on English sentences from the [GeoReSeT corpus](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), all checked against the [EUNIS habitat map]({LEGEND_RECORD}):
 
@@ -491,7 +557,7 @@ How much does a sentence about a place tell about the habitat there? Three exper
 ## Sentences
 
 - **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(settings.SOURCE_DATASET_REVISION)}`.
-- **Kept:** sentences written in English, {KEPT[landuse]}, and linked to exactly one polygon that has an EUNIS label: {pool:,} sentences.
+- **Kept:** {kept}, {KEPT[landuse]}, and linked to exactly one polygon that has an EUNIS label: {pool:,} sentences.
 - **Sample:** each sentence gets its H3 cell (resolution 5, about 250 km²). Cells take turns: one sentence from every cell, then a second from every cell, and so on, in a fixed random order (seed {settings.SEED}). The first {summary.sentences:,} sentences are kept. Any first part of this order is spread evenly over the map, so the first 1,000 or 10,000 rows are fair smaller samples.
 
 ## Experiment 1: a language model reads each sentence
@@ -506,7 +572,7 @@ How much does a sentence about a place tell about the habitat there? Three exper
 | Answers cut at {settings.MAX_NEW_TOKENS:,} tokens (counted as empty) | {truncated:.0f}% |
 
 {results_section(metrics, summary)}
-
+{language_section(languages, (1, 2, 3))}
 ### Prompt
 
 Zero-shot: no examples. The full list of {len(finest)} classes is in every prompt.

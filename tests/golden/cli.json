@@ -1,5 +1,42 @@
 {
  "commands": {
+  "card-translated": {
+   "english": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--english"
+    ],
+    "help": "Published folders of the English runs of the whole map",
+    "nargs": "+",
+    "required": true,
+    "type": null
+   },
+   "handler": "_translated_card",
+   "help": "Splice the translated runs' section into the root card",
+   "roots": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--roots"
+    ],
+    "help": null,
+    "nargs": "+",
+    "required": true,
+    "type": "Path"
+   },
+   "snapshot": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--snapshot"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
   "control": {
    "handler": "_control",
    "help": "Run the controller loop",
@@ -13,6 +50,18 @@
     "nargs": null,
     "required": true,
     "type": "float"
+   },
+   "publish": {
+    "choices": null,
+    "default": "True",
+    "flags": [
+     "--publish",
+     "--no-publish"
+    ],
+    "help": "Publish when every item is in; else only score (COLLECTED)",
+    "nargs": 0,
+    "required": false,
+    "type": null
    },
    "root": {
     "choices": null,
@@ -362,6 +411,93 @@
     "nargs": null,
     "required": false,
     "type": "int"
+   },
+   "workers": {
+    "choices": null,
+    "default": "16",
+    "flags": [
+     "--workers"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   }
+  },
+  "prepare-translated": {
+   "handler": "_prepare_translated",
+   "help": "Translated pool and its matched English pool",
+   "matched": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--matched"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "oversample": {
+    "choices": null,
+    "default": "140000",
+    "flags": [
+     "--oversample"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": false,
+    "type": "int"
+   },
+   "round": {
+    "choices": [
+     "lfm25-dspark-p2fb4856",
+     "gemma4-e4b-p2fb4856"
+    ],
+    "default": "None",
+    "flags": [
+     "--round"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": null
+   },
+   "source": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--source"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   },
+   "task": {
+    "choices": [
+     "eunis",
+     "worldcover"
+    ],
+    "default": "None",
+    "flags": [
+     "--task"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": null
+   },
+   "translated": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--translated"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
    },
    "workers": {
     "choices": null,

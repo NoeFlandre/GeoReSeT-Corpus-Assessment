@@ -8,7 +8,7 @@
 # every site, for the LLM workers. Done steps are skipped.
 # The environment and the model live once in ~/gr-eval; other roots link to them.
 set -euo pipefail
-source "$HOME/gr-eval/code/scripts/g5k/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 # A pool root other than gr-eval shares its code, environment and model by link.
 if [ "$ROOT" != "$HOME/gr-eval" ]; then
@@ -47,7 +47,6 @@ fi
 ROUND="${ROUND:-$(setting DEFAULT_ROUND)}"
 if [ ! -s "$ROOT/pool.parquet" ]; then
   georeset-assess prepare --root "$ROOT" --round "$ROUND"
-  rm -f "$ROOT/eunis_legend_detailed.csv"
 fi
 [ "${1:-}" = llm ] || { echo "prepared: env $ENV_PRINT, pool of round $ROUND, order"; exit 0; }
 

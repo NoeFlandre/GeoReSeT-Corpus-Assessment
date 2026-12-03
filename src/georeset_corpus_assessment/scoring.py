@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from georeset_corpus_assessment.legend import Legend
 
 PREFIXES = (1_000, 10_000, 100_000)
+# Translated runs are also scored per source language, for the most common ones.
+TOP_LANGUAGES = 8
 
 
 @dataclass(frozen=True)
@@ -109,3 +111,28 @@ def summarize(results: pl.DataFrame) -> Summary:
         baseline_class=baseline,
         baseline_share=share,
     )
+
+
+def top_languages(rows: pl.DataFrame, count: int = TOP_LANGUAGES) -> list[str]:
+    """Return the ``count`` most common values of ``language``, ties by name."""
+    counts = rows.group_by("language").len()
+    ranked = counts.sort(["len", "language"], descending=[True, False])
+    return ranked.head(count)["language"].to_list()
+
+
+def language_scores(
+    rows: pl.DataFrame, legend: Legend, languages: list[str], baseline: str
+) -> pl.DataFrame:
+    """Score the rows of each language, against the whole run's baseline class.
+
+    A language with no rows is left out.
+    """
+    scored = []
+    for language in languages:
+        subset = rows.filter(pl.col("language") == language)
+        if subset.height:
+            scored += [
+                {"language": language, **row}
+                for row in score_rows(subset, legend, baseline)
+            ]
+    return pl.DataFrame(scored)

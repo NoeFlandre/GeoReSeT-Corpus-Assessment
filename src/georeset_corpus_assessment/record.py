@@ -14,6 +14,7 @@ from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.publish import variant_prefix
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 RECORD_FILE = "variant.json"
@@ -23,7 +24,11 @@ _RENAMED = {"round": "labelling_round"}
 
 @dataclass(frozen=True)
 class RunRecord:
-    """One run: its pool, labelling round, task, unit and Hub folder."""
+    """One run: its pool, labelling round, task, unit, sentences and Hub folder.
+
+    ``sentences`` says where the English comes from (``card.SENTENCES``); ``pool``
+    counts the pool when the run keeps no ``pool.parquet`` of it (0 otherwise).
+    """
 
     landuse: str
     labelling_round: str = settings.DEFAULT_ROUND
@@ -32,6 +37,8 @@ class RunRecord:
     captioner: str = ""
     source_revision: str = ""
     folder: str = ""
+    sentences: str = "original"
+    pool: int = 0
 
     @classmethod
     def read(cls, root: Path) -> RunRecord:
@@ -54,6 +61,6 @@ class RunRecord:
         return self.source_revision or settings.SOURCE_DATASET_REVISION
 
 
-def write_record(root: Path, record: dict[str, str]) -> None:
+def write_record(root: Path, record: Mapping[str, str | int]) -> None:
     """Write the record of the run in ``root``, as the prepare commands give it."""
     (root / RECORD_FILE).write_text(json.dumps(record), encoding="utf-8")

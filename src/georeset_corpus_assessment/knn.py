@@ -12,6 +12,7 @@ class when none reaches that share.
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -21,7 +22,11 @@ import numpy as np
 import polars as pl
 
 from georeset_corpus_assessment.sampling import stable_key
-from georeset_corpus_assessment.scoring import most_frequent_gold, score_rows
+from georeset_corpus_assessment.scoring import (
+    language_scores,
+    most_frequent_gold,
+    score_rows,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -32,6 +37,12 @@ SPLIT_RESOLUTION = 2
 TEST_SHARE = 0.2
 KS = (1, 5, 10, 25, 50)
 VOTE_SHARE = 0.5
+# Where the corpus keeps each kind of sentence's vectors: folder and key column, the
+# SHA-256 of the text embedded (``text``, or the translation ``text_en``).
+VECTOR_FOLDERS = {
+    "original": ("embeddings", "text_sha256"),
+    "translated": ("embeddings_en", "text_en_sha256"),
+}
 
 
 def parent_cell(cell: str) -> str:
@@ -69,11 +80,22 @@ def split(pool: pl.DataFrame, order: pl.DataFrame, area: frozenset[str]) -> Spli
     return Split(train, test, outside.height - train.height)
 
 
-def vectors_by_key(keys: pl.DataFrame, stored: pl.DataFrame) -> pl.DataFrame:
-    """Return ``id`` and ``vector`` of each sentence whose text key has a vector."""
-    return keys.join(stored.unique("text_sha256"), on="text_sha256").select(
-        "id", "vector"
+def text_keys(texts: pl.DataFrame) -> pl.DataFrame:
+    """Return ``id`` and ``key``, the SHA-256 (hex) of each sentence's ``text``."""
+    return texts.select(
+        "id",
+        pl.col("text")
+        .map_elements(
+            lambda text: hashlib.sha256(text.encode()).hexdigest(),
+            return_dtype=pl.String,
+        )
+        .alias("key"),
     )
+
+
+def vectors_by_key(keys: pl.DataFrame, stored: pl.DataFrame) -> pl.DataFrame:
+    """Return ``id`` and ``vector`` of each sentence whose key has a stored vector."""
+    return keys.join(stored.unique("key"), on="key").select("id", "vector")
 
 
 def fill_by_text(texts: pl.DataFrame, vectors: pl.DataFrame) -> pl.DataFrame:
@@ -151,6 +173,26 @@ def score_knn(
         for row in score_rows(predictions.filter(pl.col("k") == k), legend, baseline)
     ]
     return pl.DataFrame(rows)
+
+
+def score_languages(
+    predictions: pl.DataFrame,
+    test: pl.DataFrame,
+    legend: Legend,
+    languages: list[str],
+) -> pl.DataFrame:
+    """Return the scores per k and source language, with ``score_knn``'s baseline.
+
+    ``test`` gives each test sentence's ``language``.
+    """
+    rows = predictions.join(test.select("id", "language"), on="id")
+    baseline = default_baseline(predictions)
+    return pl.concat(
+        language_scores(rows.filter(pl.col("k") == k), legend, languages, baseline)
+        .with_columns(pl.lit(k).alias("k"))
+        .select("k", pl.exclude("k"))
+        for k in sorted(predictions["k"].unique().to_list())
+    )
 
 
 class Nearest(Protocol):

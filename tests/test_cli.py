@@ -71,6 +71,7 @@ def _root(tmp_path: Path, legend_table: pl.DataFrame, record: dict) -> Path:
     )
     rows.write_parquet(root / "results" / result_name(0))
     rows.select("id", "text").write_parquet(root / "pool.parquet")
+    make_order(1000).write_parquet(root / "order.parquet")
     legend_table.write_parquet(root / "legend.parquet")
     (root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
     return root

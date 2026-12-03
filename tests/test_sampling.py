@@ -1,6 +1,6 @@
 import polars as pl
 
-from georeset_corpus_assessment.sampling import round_robin, stable_key
+from georeset_corpus_assessment.sampling import matched_order, round_robin, stable_key
 
 
 def make_pool() -> pl.DataFrame:
@@ -59,3 +59,10 @@ def test_round_robin_keeps_the_other_columns() -> None:
     order = round_robin(pool, seed=1)
     assert "text" in order.columns
     assert order.filter(pl.col("id") == "A0")["text"].to_list() == ["A0"]
+
+
+def test_matched_order_keeps_only_the_cells_of_the_other_sample() -> None:
+    sample = pl.DataFrame({"cell": ["A", "C", "A"]})
+    order = matched_order(make_pool(), sample, seed=7)
+    assert sorted(order["id"].to_list()) == ["A0", "A1", "A2", "C0", "C1"]
+    assert order["position"].to_list() == [0, 1, 2, 3, 4]

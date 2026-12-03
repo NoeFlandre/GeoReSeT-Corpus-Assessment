@@ -2,6 +2,7 @@ import h3
 import polars as pl
 
 from georeset_corpus_assessment.pool import (
+    NLLB,
     add_cells,
     attach_gold,
     landuse_ids,
@@ -86,3 +87,25 @@ def test_attach_gold_drops_polygons_without_labels() -> None:
 def test_add_cells_uses_h3_resolution_five() -> None:
     cells = add_cells(make_pool())["cell"].to_list()
     assert cells == [h3.latlng_to_cell(45.0, 5.0, 5)]
+
+
+def test_select_keeps_translated_sentences_with_their_english_and_source() -> None:
+    sentences = make_sentences().with_columns(
+        pl.Series("text_en", ["e1", "e2", "e3", "e4"]),
+        pl.Series("translation_language", [None, "fra_Latn", None, None]),
+    )
+    selected = select_sentences(sentences, LANDUSE, translation=NLLB)
+    assert selected.select("id", "text", "source_text", "language").rows() == [
+        ("nllb", "e2", "t2", "fra_Latn")
+    ]
+
+
+def test_select_keeps_original_sentences_without_source_columns() -> None:
+    assert make_pool().columns == [
+        "id",
+        "text",
+        "region",
+        "lat",
+        "lon",
+        "polygon_id",
+    ]

@@ -7,6 +7,8 @@
 source "$(dirname "${BASH_SOURCE[0]}")/sites.sh"
 # The pool root under the home folder: gr-eval by default, another one with GR_ROOT.
 ROOT="$HOME/${GR_ROOT:-gr-eval}"
+# The code these scripts belong to: a root's `code` link picks the code it runs.
+CODE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 UV_VERSION=0.11.32
 
 # unpack_env <folder>: unpack the shared Python environment into a node folder.
@@ -17,5 +19,5 @@ unpack_env() {
 
 # Run the package from the deployed code, with the unpacked environment's libraries.
 georeset-assess() {
-  PYTHONPATH="$HOME/gr-eval/code/src" "$VENV/bin/python" -m georeset_corpus_assessment.cli "$@"
+  PYTHONPATH="$CODE/src" "$VENV/bin/python" -m georeset_corpus_assessment.cli "$@"
 }

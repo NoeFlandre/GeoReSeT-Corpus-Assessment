@@ -52,3 +52,13 @@ def round_robin(pool: pl.DataFrame, seed: int) -> pl.DataFrame:
         .with_row_index("position")
         .drop("row_key", "cell_key")
     )
+
+
+def matched_order(pool: pl.DataFrame, sample: pl.DataFrame, seed: int) -> pl.DataFrame:
+    """Order the pool's sentences that lie in the cells of ``sample``, round-robin.
+
+    This matches another sample's places with other sentences: the English
+    sentences of the cells a translated sample covers, for example.
+    """
+    cells = sample["cell"].unique().implode()
+    return round_robin(pool.filter(pl.col("cell").is_in(cells)), seed)

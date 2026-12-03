@@ -5,7 +5,7 @@
 #   oarsub -q abaca -p gpu_count=0 -l core=4,walltime=0:30 -n gr-compare \
 #     -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err "bash gr-eval/code/scripts/g5k/compare.sh"
 set -euo pipefail
-source "$HOME/gr-eval/code/scripts/g5k/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 W="/tmp/gr-compare-$OAR_JOB_ID"
 trap 'rm -rf "$W"' EXIT
 unpack_env "$W"
