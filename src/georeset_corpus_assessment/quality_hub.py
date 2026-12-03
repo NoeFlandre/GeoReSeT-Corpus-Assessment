@@ -90,7 +90,8 @@ def _sample(parts: Iterator[pl.DataFrame]) -> pl.DataFrame:  # pragma: no cover
 
 def _language_identifier() -> LanguageIdentifier:  # pragma: no cover
     """Load the GlotLID model at its pinned revision."""
-    import fasttext  # noqa: PLC0415 - only the quality extra installs it
+    # Only the quality extra installs fasttext; CI type-checks without it.
+    import fasttext  # noqa: PLC0415  # ty: ignore[unresolved-import]
 
     path = with_backoff(
         lambda: hf_hub_download(
