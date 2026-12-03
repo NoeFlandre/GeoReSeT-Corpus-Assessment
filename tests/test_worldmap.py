@@ -6,6 +6,7 @@ import polars as pl
 from georeset_corpus_assessment.worldmap import (
     antimeridian_copies,
     bounds,
+    count_limits,
     draw,
     draw_polygons,
     draw_split,
@@ -122,3 +123,8 @@ def test_every_map_has_the_same_size(tmp_path: Path) -> None:
     ]
     shapes = {imread(target).shape for target in targets}
     assert len(shapes) == 1
+
+
+def test_count_limits_start_at_one_even_when_every_cell_holds_one() -> None:
+    assert count_limits([1, 1, 1]) == (1, 2)
+    assert count_limits([1, 3, 8]) == (1, 8)

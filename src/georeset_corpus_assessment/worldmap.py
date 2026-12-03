@@ -228,8 +228,14 @@ def _layer(layer: Layer) -> PolyCollection:
     )
     if layer.values is not None:
         collection.set_array([value for _, value in pairs])
+        collection.set_clim(*count_limits(layer.values))
         collection.set_cmap(LinearSegmentedColormap.from_list("amber", AMBER_RAMP))
     return collection
+
+
+def count_limits(values: Sequence[float]) -> tuple[float, float]:
+    """Return the colour range of counts: from 1, and never a single value wide."""
+    return 1, max(2, *values)
 
 
 def _copies(rings: list[Ring], values: Sequence[float]) -> list[tuple[Ring, float]]:
