@@ -324,7 +324,9 @@ def _kept_rows(
 def worldcover_folder(landuse: str, labelling_round: str) -> str:
     """Return the Hub folder of a WorldCover run: yes runs keep their old names."""
     short = ROUND_SHORT[labelling_round]
-    return f"worldcover-{short}" if landuse == "yes" else f"worldcover-{landuse}-{short}"
+    return (
+        f"worldcover-{short}" if landuse == "yes" else f"worldcover-{landuse}-{short}"
+    )
 
 
 def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
