@@ -7,10 +7,10 @@ import h3
 import polars as pl
 
 from georeset_corpus_assessment.publish import (
-    photo_folder,
     comparison_operations,
     legacy_deletions,
     operations,
+    photo_folder,
     redraw_operations,
 )
 
