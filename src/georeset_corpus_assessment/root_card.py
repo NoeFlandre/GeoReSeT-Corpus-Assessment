@@ -135,7 +135,9 @@ def publish_root_card(pending: Sequence[str]) -> str:  # pragma: no cover
             )
         )
     )
-    pools = [hub_variant(root / name, name) for name in ROOT_POOLS if (root / name).is_dir()]
+    pools = [
+        hub_variant(root / name, name) for name in ROOT_POOLS if (root / name).is_dir()
+    ]
     card = refresh_card(
         (root / "README.md").read_text(encoding="utf-8"), pools, pending
     )
