@@ -55,17 +55,9 @@ EVALS = (
     ("worldcover", "sentence", "WorldCover land cover, corpus sentences"),
     ("worldcover", "photo", "WorldCover land cover, photo captions"),
 )
-_EUNIS_CELLS = (
-    ("Level 1", "micro_f1", 1),
-    ("Level 3", "micro_f1", 3),
-    ("Baseline, level 1", "baseline_micro_f1", 1),
-    ("Baseline, level 3", "baseline_micro_f1", 3),
-)
-_WORLDCOVER_CELLS = (
-    ("Micro F1", "micro_f1", 1),
-    ("Macro F1", "macro_f1", 1),
-    ("Baseline, micro F1", "baseline_micro_f1", 1),
-)
+# Levels each task is scored at: EUNIS is a three-level tree, WorldCover is flat.
+LEVELS = {"eunis": (1, 2, 3), "worldcover": (1,)}
+_METRICS = ("micro", "macro")
 _CONTENTS = (
     "What is it?",
     "At a glance",
@@ -144,7 +136,7 @@ The texts come in pools. Corpus sentences are split by a labelling model into th
 
 ## At a glance
 
-Micro F1 at level 1 of the best pool of each eval, against a baseline that always answers the most common true class. F1 goes from 0 to 1; higher is better.
+Micro and macro F1 at level 1 of the best pool of each eval, against a baseline that always answers the most common true class. F1 goes from 0 to 1; higher is better.
 
 {glance_table(pools)}
 
@@ -218,7 +210,7 @@ No language model: a test text takes the classes of its k most similar texts **f
 ## Results
 
 {results_section(pools)}
-{relevance_section(pools)}{knn_section(pools)}{added}{pending_section(pending)}
+{relevance_section(pools)}{added}{pending_section(pending)}
 ## Maps
 
 Where each sample was drawn from: the texts per H3 cell, the places (polygons) the sentences are about, and, for nearest neighbours, the neighbour and test regions.
@@ -237,7 +229,7 @@ Every `predictions.parquet` has one row per text, in sampling order. For photos,
 - **A polygon is not a sentence.** The truth covers the whole polygon, while a sentence may speak of one building in it.
 - **One model, one prompt.** No examples, no tuning and no second reader. Other models or prompts may score differently.
 - **English only, uneven coverage.** OpenStreetMap, the web and photo sites cover some places far better than others; the sample spreads over the map but cannot add texts where there are none.
-- **Nearest-neighbour k.** The summary table above shows the k with the best per-text score, chosen on the test set; each folder's card lists every k.
+- **Nearest-neighbour k.** The results show the k with the best per-text micro F1 at level 1, chosen on the test set; each folder's card lists every k.
 
 ## Licence
 
@@ -280,23 +272,42 @@ def _captioners() -> str:
 
 
 def glance_table(pools: list[Variant]) -> str:
-    """Return one row per eval: how many pools, the best one, its score and baseline."""
+    """Return one row per eval: how many pools, the best one, its scores, baseline."""
     rows = []
     for task, unit, heading in EVALS:
         members = _members(pools, task, unit)
         if not members:
             continue
         best = max(members, key=lambda pool: _level_one(pool, "micro_f1"))
+        scores = (
+            _level_one(best, column)
+            for column in (
+                "micro_f1",
+                "macro_f1",
+                "baseline_micro_f1",
+                "baseline_macro_f1",
+            )
+        )
         rows.append(
             [
                 heading,
                 str(len(members)),
                 _pool_name(best),
-                f"{_level_one(best, 'micro_f1'):.3f}",
-                f"{_level_one(best, 'baseline_micro_f1'):.3f}",
+                *(f"{v:.3f}" for v in scores),
             ]
         )
-    return markdown_table(["Eval", "Pools", "Best pool", "Micro F1", "Baseline"], rows)
+    return markdown_table(
+        [
+            "Eval",
+            "Pools",
+            "Best pool",
+            "Micro F1",
+            "Macro F1",
+            "Baseline micro F1",
+            "Baseline macro F1",
+        ],
+        rows,
+    )
 
 
 def results_section(pools: list[Variant]) -> str:
@@ -321,12 +332,22 @@ def relevance_section(pools: list[Variant]) -> str:
     if not rows:
         return ""
     table = markdown_table(
-        ["Eval", "Labeller", "Describes land use", "Does not", "Difference"], rows
+        [
+            "Eval",
+            "Labeller",
+            "Micro F1, yes",
+            "Micro F1, no",
+            "Difference",
+            "Macro F1, yes",
+            "Macro F1, no",
+            "Difference",
+        ],
+        rows,
     )
     return f"""
 ### Does the land-use label matter?
 
-Micro F1 at level 1 of the same model on the sentences a labeller marked as describing land use, and on the others. A positive difference means the label picks sentences that say more about the land.
+F1 at level 1 of the same model on the sentences a labeller marked as describing land use (`yes`), and on the others (`no`). A positive difference means the label picks sentences that say more about the land.
 
 {table}
 """
@@ -339,61 +360,11 @@ def _by_landuse(pools: list[Variant], labelling_round: str) -> dict[str, Variant
 
 
 def _relevance_row(heading: str, name: str, yes: Variant, no: Variant) -> list[str]:
-    yes_f1, no_f1 = _level_one(yes, "micro_f1"), _level_one(no, "micro_f1")
-    return [heading, name, f"{yes_f1:.3f}", f"{no_f1:.3f}", f"{yes_f1 - no_f1:+.3f}"]
-
-
-def knn_section(pools: list[Variant]) -> str:
-    """Return the nearest-neighbour scores of the pools that have them, or nothing.
-
-    Each row takes the k with the best per-sentence micro F1 at level 1.
-    """
-    rows = [_knn_row(pool, pool.knn, pool.places) for pool in pools if pool.knn]
-    if not rows:
-        return ""
-    table = markdown_table(
-        [
-            "Eval",
-            "Pool",
-            "k",
-            "Per sentence",
-            "Per place",
-            "Baseline, per sentence",
-        ],
-        rows,
-    )
-    return f"""
-### Nearest-neighbour scores
-
-No language model: a test text takes the classes of its k most similar texts from other regions. Micro F1 at level 1; every k and level is in each folder's card. Photos have no polygon, so no per-place score.
-
-{table}
-"""
-
-
-def _knn_row(pool: Variant, knn: KnnResults, places: PlaceResults | None) -> list[str]:
-    """Return one pool's best-k scores; a pool without places (photos) shows a dash."""
-    sentences = knn.metrics.filter(pl.col("level") == 1)
-    best = sentences.sort(["micro_f1", "k"], descending=[True, False]).row(
-        0, named=True
-    )
-    return [
-        _heading(pool),
-        _pool_name(pool),
-        str(best["k"]),
-        f"{best['micro_f1']:.3f}",
-        _per_place(places, best["k"]),
-        f"{best['baseline_micro_f1']:.3f}",
-    ]
-
-
-def _per_place(places: PlaceResults | None, k: int) -> str:
-    if places is None:
-        return "—"
-    row = places.metrics.filter(
-        (pl.col("level") == 1) & (pl.col("bucket") == "all") & (pl.col("k") == k)
-    )
-    return f"{row['micro_f1'][0]:.3f}"
+    cells = [heading, name]
+    for column in ("micro_f1", "macro_f1"):
+        yes_f1, no_f1 = _level_one(yes, column), _level_one(no, column)
+        cells += [f"{yes_f1:.3f}", f"{no_f1:.3f}", f"{yes_f1 - no_f1:+.3f}"]
+    return cells
 
 
 _QUALITY_PENDING = "- **Text quality audit:**"
@@ -433,19 +404,68 @@ def _members(pools: list[Variant], task: str, unit: str) -> list[Variant]:
 
 
 def results_table(pools: list[Variant]) -> str:
-    """Return the micro F1 and baseline of each pool of one eval."""
-    cells = _WORLDCOVER_CELLS if pools[0].task == "worldcover" else _EUNIS_CELLS
-    rows = [
-        [
-            _pool_name(pool),
-            *(
-                f"{_value(_full_run(pool.metrics), column, level):.3f}"
-                for _, column, level in cells
-            ),
-        ]
-        for pool in pools
+    """Return every method's micro and macro F1 at every level, pool by pool.
+
+    Each pool shows the language model and its baseline, then, when it has them, the
+    nearest neighbours at the k with the best micro F1 at level 1, per text and per
+    place, with the baseline of their own test set.
+    """
+    levels = LEVELS[pools[0].task]
+    header = ["Pool", "Method", *_score_names(levels)]
+    rows = [row for pool in pools for row in _pool_rows(pool, levels)]
+    return markdown_table(header, rows)
+
+
+def _score_names(levels: tuple[int, ...]) -> list[str]:
+    if len(levels) == 1:
+        return [f"{metric.capitalize()} F1" for metric in _METRICS]
+    return [
+        f"{metric.capitalize()} F1, L{level}" for metric in _METRICS for level in levels
     ]
-    return markdown_table(["Pool", *(name for name, _, _ in cells)], rows)
+
+
+def _pool_rows(pool: Variant, levels: tuple[int, ...]) -> list[list[str]]:
+    full = _full_run(pool.metrics)
+    methods = [
+        ("Language model", full, ""),
+        ("Baseline: most common class", full, "baseline_"),
+    ]
+    if pool.knn is not None:
+        k = _best_k(pool.knn.metrics)
+        methods.append((f"Nearest neighbours, k={k}", _at_k(pool.knn.metrics, k), ""))
+        if pool.places is not None:
+            places = pool.places.metrics.filter(pl.col("bucket") == "all")
+            methods.append(
+                (f"Nearest neighbours per place, k={k}", _at_k(places, k), "")
+            )
+        methods.append(
+            ("Baseline on the neighbour test", _at_k(pool.knn.metrics, k), "baseline_")
+        )
+    return [
+        [
+            _pool_name(pool) if index == 0 else "",
+            method,
+            *_scores(frame, prefix, levels),
+        ]
+        for index, (method, frame, prefix) in enumerate(methods)
+    ]
+
+
+def _best_k(metrics: pl.DataFrame) -> int:
+    level_one = metrics.filter(pl.col("level") == 1)
+    return int(level_one.sort(["micro_f1", "k"], descending=[True, False])["k"][0])
+
+
+def _at_k(metrics: pl.DataFrame, k: int) -> pl.DataFrame:
+    return metrics.filter(pl.col("k") == k)
+
+
+def _scores(frame: pl.DataFrame, prefix: str, levels: tuple[int, ...]) -> list[str]:
+    return [
+        f"{_value(frame, f'{prefix}{metric}_f1', level):.3f}"
+        for metric in _METRICS
+        for level in levels
+    ]
 
 
 def folders_table(pools: list[Variant]) -> str:

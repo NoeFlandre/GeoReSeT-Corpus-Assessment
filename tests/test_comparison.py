@@ -10,11 +10,9 @@ from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
 from support import knn_results, make_results, place_results
 
-BASELINE_CELLS = (
-    ("micro_f1", 1),
-    ("micro_f1", 3),
-    ("baseline_micro_f1", 1),
-    ("baseline_micro_f1", 3),
+EUNIS_HEADER = (
+    "| Pool | Method | Micro F1, L1 | Micro F1, L2 | Micro F1, L3 "
+    "| Macro F1, L1 | Macro F1, L2 | Macro F1, L3 |"
 )
 
 
@@ -39,16 +37,6 @@ def make_variant(
 def full_value(variant: Variant, column: str, level: int) -> float:
     full = variant.metrics.filter(pl.col("prefix") == 3)
     return float(full.filter(pl.col("level") == level)[column][0])
-
-
-def test_results_table_gives_micro_f1_and_baseline_per_pool(legend: Legend) -> None:
-    yes = make_variant(legend, "yes", pool=10)
-    no = make_variant(legend, "no", pool=20)
-    text = render_comparison([yes, no])
-    cells = " | ".join(
-        f"{full_value(yes, column, level):.3f}" for column, level in BASELINE_CELLS
-    )
-    assert f"| LFM2.5-2.6B, describes land use | {cells} |" in text
 
 
 def test_folders_table_lists_each_pool_with_its_size(legend: Legend) -> None:
@@ -133,28 +121,12 @@ def test_worldcover_and_photo_pools_get_their_own_sections(legend: Legend) -> No
     )
     text = render_comparison([make_variant(legend, "yes", 10), worldcover, photos])
     assert "### WorldCover land cover, corpus sentences" in text
-    assert "| Pool | Micro F1 | Macro F1 | Baseline, micro F1 |" in text
+    assert "| Pool | Method | Micro F1 | Macro F1 |" in text
     assert "### EUNIS habitats, photo captions" in text
     assert "| Gemma 4 E4B-it captions |" in text
     assert "- config_name: worldcover-lfm-predictions\n" in text
     assert "(photos-gemma/assets/worldmap.png)" in text
     assert text.count("default: true") == 1
-
-
-def test_knn_table_gives_the_best_k_per_sentence_and_per_place(legend: Legend) -> None:
-    no = replace(make_variant(legend, "no", 20), knn=None, places=None)
-    text = render_comparison([make_variant(legend, "yes", 10), no])
-    assert "### Nearest-neighbour scores" in text
-    assert (
-        "| EUNIS habitats, corpus sentences | LFM2.5-2.6B, describes land use "
-        "| 1 | 0.100 | 0.110 | 0.300 |"
-    ) in text
-    assert "LFM2.5-2.6B, does not | 1 |" not in text
-
-
-def test_no_knn_section_when_no_pool_has_neighbours(legend: Legend) -> None:
-    yes = replace(make_variant(legend, "yes", 10), knn=None, places=None)
-    assert "### Nearest-neighbour scores" not in render_comparison([yes])
 
 
 def test_pending_work_is_listed_after_the_results(legend: Legend) -> None:
@@ -178,33 +150,9 @@ def test_card_opens_with_a_summary_and_a_table_of_contents(legend: Legend) -> No
     assert text.index("## What is it?") < text.index("## Results")
 
 
-def test_relevance_table_compares_the_yes_and_no_pools(legend: Legend) -> None:
-    yes = make_variant(legend, "yes", 10)
-    no = make_variant(legend, "no", 20)
-    text = render_comparison([yes, no])
-    yes_f1 = full_value(yes, "micro_f1", 1)
-    no_f1 = full_value(no, "micro_f1", 1)
-    assert "### Does the land-use label matter?" in text
-    assert (
-        f"| EUNIS habitats, corpus sentences | LFM2.5-2.6B | {yes_f1:.3f} "
-        f"| {no_f1:.3f} | {yes_f1 - no_f1:+.3f} |"
-    ) in text
-
-
 def test_no_relevance_table_without_both_pools(legend: Legend) -> None:
     text = render_comparison([make_variant(legend, "yes", 10)])
     assert "### Does the land-use label matter?" not in text
-
-
-def test_at_a_glance_gives_each_eval_its_best_pool(legend: Legend) -> None:
-    yes = make_variant(legend, "yes", 10)
-    text = render_comparison([yes])
-    best = full_value(yes, "micro_f1", 1)
-    base = full_value(yes, "baseline_micro_f1", 1)
-    assert (
-        f"| EUNIS habitats, corpus sentences | 1 | LFM2.5-2.6B, describes land use "
-        f"| {best:.3f} | {base:.3f} |"
-    ) in text
 
 
 def test_sections_from_other_runs_are_kept_before_the_pending_list(
@@ -227,6 +175,44 @@ def test_card_ends_with_limitations_licence_and_citation(legend: Legend) -> None
     assert "@misc{flandre2026georesetassessment," in text
 
 
+def cells(variant: Variant, prefix: str = "") -> str:
+    return " | ".join(
+        f"{full_value(variant, f'{prefix}{metric}_f1', level):.3f}"
+        for metric in ("micro", "macro")
+        for level in (1, 2, 3)
+    )
+
+
+def test_results_give_micro_and_macro_f1_at_every_level(legend: Legend) -> None:
+    yes = make_variant(legend, "yes", 10)
+    text = render_comparison([yes])
+    assert EUNIS_HEADER in text
+    assert (
+        f"| LFM2.5-2.6B, describes land use | Language model | {cells(yes)} |" in text
+    )
+    assert f"|  | Baseline: most common class | {cells(yes, 'baseline_')} |" in text
+
+
+def test_results_add_the_nearest_neighbours_of_a_pool(legend: Legend) -> None:
+    text = render_comparison([make_variant(legend, "yes", 10)])
+    assert (
+        "|  | Nearest neighbours, k=1 | 0.100 | 0.200 | 0.300 | 0.010 | 0.020 | 0.030 |"
+    ) in text
+    assert (
+        "|  | Nearest neighbours per place, k=1 "
+        "| 0.110 | 0.210 | 0.310 | 0.010 | 0.020 | 0.030 |"
+    ) in text
+    assert (
+        "|  | Baseline on the neighbour test "
+        "| 0.300 | 0.300 | 0.300 | 0.030 | 0.030 | 0.030 |"
+    ) in text
+
+
+def test_a_pool_without_neighbours_has_no_neighbour_rows(legend: Legend) -> None:
+    yes = replace(make_variant(legend, "yes", 10), knn=None, places=None)
+    assert "Nearest neighbours, k=" not in render_comparison([yes])
+
+
 def test_photo_knn_without_places_lists_its_knn_but_no_place_configs(
     legend: Legend,
 ) -> None:
@@ -241,7 +227,31 @@ def test_photo_knn_without_places_lists_its_knn_but_no_place_configs(
     text = render_comparison([make_variant(legend, "yes", 10), photos])
     assert "- config_name: worldcover-photos-gemma-knn-metrics\n" in text
     assert "worldcover-photos-gemma-places" not in text
+    assert "|  | Nearest neighbours, k=1 | 0.100 | 0.010 |" in text
+    assert text.count("Nearest neighbours per place, k=") == 1
+
+
+def test_relevance_table_compares_the_yes_and_no_pools(legend: Legend) -> None:
+    yes = make_variant(legend, "yes", 10)
+    no = make_variant(legend, "no", 20)
+    text = render_comparison([yes, no])
+    row = " | ".join(
+        f"{full_value(yes, column, 1):.3f} | {full_value(no, column, 1):.3f} "
+        f"| {full_value(yes, column, 1) - full_value(no, column, 1):+.3f}"
+        for column in ("micro_f1", "macro_f1")
+    )
+    assert "### Does the land-use label matter?" in text
+    assert f"| EUNIS habitats, corpus sentences | LFM2.5-2.6B | {row} |" in text
+
+
+def test_at_a_glance_gives_each_eval_its_best_pool(legend: Legend) -> None:
+    yes = make_variant(legend, "yes", 10)
+    text = render_comparison([yes])
+    scores = " | ".join(
+        f"{full_value(yes, column, 1):.3f}"
+        for column in ("micro_f1", "macro_f1", "baseline_micro_f1", "baseline_macro_f1")
+    )
     assert (
-        "| WorldCover land cover, photo captions | Gemma 4 E4B-it captions "
-        "| 1 | 0.100 | — | 0.300 |"
+        f"| EUNIS habitats, corpus sentences | 1 | LFM2.5-2.6B, describes land use "
+        f"| {scores} |"
     ) in text
