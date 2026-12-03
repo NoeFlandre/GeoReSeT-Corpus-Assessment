@@ -17,7 +17,7 @@ This repository is one of three in GeoReSeT. The data flow between them is in th
 | Item | Where |
 |---|---|
 | EUNIS evaluation, LFM labels, land use yes and no | Hub `landuse-yes/`, `landuse-no/` |
-| EUNIS evaluation, Gemma labels, land use yes | Hub `landuse-yes-gemma/` |
+| EUNIS evaluation, Gemma labels, land use yes | Hub `eunis/sentences/yes/gemma/` |
 | Root card (results, folders, method, use), published | `comparison.py`, `scripts/g5k/publish_eunis.sh` |
 | Model and revision recorded in every `summary.json` | `summary.json` |
 | EUNIS raster labelling ported from the earlier evaluation repository | `labelling.py` |

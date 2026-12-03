@@ -87,7 +87,7 @@ def _root(tmp_path: Path, legend_table: pl.DataFrame, record: dict) -> Path:
                 "unit": "photo",
                 "captioner": "lfm",
                 "task": "worldcover",
-                "folder": "worldcover-photos-lfm",
+                "folder": "worldcover/photos/lfm",
                 "source_revision": "abcdef0123",
             },
         ),

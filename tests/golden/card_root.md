@@ -12,77 +12,77 @@ tags:
 - openstreetmap
 - llm-evaluation
 configs:
-- config_name: landuse-yes-lfm-predictions
-  data_files: landuse-yes-lfm/predictions.parquet
+- config_name: eunis-sentences-yes-lfm-predictions
+  data_files: eunis/sentences/yes/lfm/predictions.parquet
   default: true
-- config_name: landuse-yes-lfm-metrics
-  data_files: landuse-yes-lfm/metrics.parquet
-- config_name: landuse-yes-lfm-knn-predictions
-  data_files: landuse-yes-lfm/knn/predictions.parquet
-- config_name: landuse-yes-lfm-knn-neighbours
-  data_files: landuse-yes-lfm/knn/neighbours.parquet
-- config_name: landuse-yes-lfm-knn-metrics
-  data_files: landuse-yes-lfm/knn/metrics.parquet
-- config_name: landuse-yes-lfm-places-predictions
-  data_files: landuse-yes-lfm/knn_places/predictions.parquet
-- config_name: landuse-yes-lfm-places-metrics
-  data_files: landuse-yes-lfm/knn_places/metrics.parquet
-- config_name: landuse-no-lfm-predictions
-  data_files: landuse-no-lfm/predictions.parquet
-- config_name: landuse-no-lfm-metrics
-  data_files: landuse-no-lfm/metrics.parquet
-- config_name: landuse-no-lfm-knn-predictions
-  data_files: landuse-no-lfm/knn/predictions.parquet
-- config_name: landuse-no-lfm-knn-neighbours
-  data_files: landuse-no-lfm/knn/neighbours.parquet
-- config_name: landuse-no-lfm-knn-metrics
-  data_files: landuse-no-lfm/knn/metrics.parquet
-- config_name: landuse-no-lfm-places-predictions
-  data_files: landuse-no-lfm/knn_places/predictions.parquet
-- config_name: landuse-no-lfm-places-metrics
-  data_files: landuse-no-lfm/knn_places/metrics.parquet
-- config_name: landuse-yes-gemma-predictions
-  data_files: landuse-yes-gemma/predictions.parquet
-- config_name: landuse-yes-gemma-metrics
-  data_files: landuse-yes-gemma/metrics.parquet
-- config_name: landuse-yes-gemma-knn-predictions
-  data_files: landuse-yes-gemma/knn/predictions.parquet
-- config_name: landuse-yes-gemma-knn-neighbours
-  data_files: landuse-yes-gemma/knn/neighbours.parquet
-- config_name: landuse-yes-gemma-knn-metrics
-  data_files: landuse-yes-gemma/knn/metrics.parquet
-- config_name: landuse-yes-gemma-places-predictions
-  data_files: landuse-yes-gemma/knn_places/predictions.parquet
-- config_name: landuse-yes-gemma-places-metrics
-  data_files: landuse-yes-gemma/knn_places/metrics.parquet
-- config_name: landuse-no-gemma-predictions
-  data_files: landuse-no-gemma/predictions.parquet
-- config_name: landuse-no-gemma-metrics
-  data_files: landuse-no-gemma/metrics.parquet
-- config_name: landuse-no-gemma-knn-predictions
-  data_files: landuse-no-gemma/knn/predictions.parquet
-- config_name: landuse-no-gemma-knn-neighbours
-  data_files: landuse-no-gemma/knn/neighbours.parquet
-- config_name: landuse-no-gemma-knn-metrics
-  data_files: landuse-no-gemma/knn/metrics.parquet
-- config_name: landuse-no-gemma-places-predictions
-  data_files: landuse-no-gemma/knn_places/predictions.parquet
-- config_name: landuse-no-gemma-places-metrics
-  data_files: landuse-no-gemma/knn_places/metrics.parquet
-- config_name: worldcover-lfm-predictions
-  data_files: worldcover-lfm/predictions.parquet
-- config_name: worldcover-lfm-metrics
-  data_files: worldcover-lfm/metrics.parquet
-- config_name: photos-lfm-predictions
-  data_files: photos-lfm/predictions.parquet
-- config_name: photos-lfm-metrics
-  data_files: photos-lfm/metrics.parquet
-- config_name: photos-lfm-knn-predictions
-  data_files: photos-lfm/knn/predictions.parquet
-- config_name: photos-lfm-knn-neighbours
-  data_files: photos-lfm/knn/neighbours.parquet
-- config_name: photos-lfm-knn-metrics
-  data_files: photos-lfm/knn/metrics.parquet
+- config_name: eunis-sentences-yes-lfm-metrics
+  data_files: eunis/sentences/yes/lfm/metrics.parquet
+- config_name: eunis-sentences-yes-lfm-knn-predictions
+  data_files: eunis/sentences/yes/lfm/knn/predictions.parquet
+- config_name: eunis-sentences-yes-lfm-knn-neighbours
+  data_files: eunis/sentences/yes/lfm/knn/neighbours.parquet
+- config_name: eunis-sentences-yes-lfm-knn-metrics
+  data_files: eunis/sentences/yes/lfm/knn/metrics.parquet
+- config_name: eunis-sentences-yes-lfm-places-predictions
+  data_files: eunis/sentences/yes/lfm/knn_places/predictions.parquet
+- config_name: eunis-sentences-yes-lfm-places-metrics
+  data_files: eunis/sentences/yes/lfm/knn_places/metrics.parquet
+- config_name: eunis-sentences-no-lfm-predictions
+  data_files: eunis/sentences/no/lfm/predictions.parquet
+- config_name: eunis-sentences-no-lfm-metrics
+  data_files: eunis/sentences/no/lfm/metrics.parquet
+- config_name: eunis-sentences-no-lfm-knn-predictions
+  data_files: eunis/sentences/no/lfm/knn/predictions.parquet
+- config_name: eunis-sentences-no-lfm-knn-neighbours
+  data_files: eunis/sentences/no/lfm/knn/neighbours.parquet
+- config_name: eunis-sentences-no-lfm-knn-metrics
+  data_files: eunis/sentences/no/lfm/knn/metrics.parquet
+- config_name: eunis-sentences-no-lfm-places-predictions
+  data_files: eunis/sentences/no/lfm/knn_places/predictions.parquet
+- config_name: eunis-sentences-no-lfm-places-metrics
+  data_files: eunis/sentences/no/lfm/knn_places/metrics.parquet
+- config_name: eunis-sentences-yes-gemma-predictions
+  data_files: eunis/sentences/yes/gemma/predictions.parquet
+- config_name: eunis-sentences-yes-gemma-metrics
+  data_files: eunis/sentences/yes/gemma/metrics.parquet
+- config_name: eunis-sentences-yes-gemma-knn-predictions
+  data_files: eunis/sentences/yes/gemma/knn/predictions.parquet
+- config_name: eunis-sentences-yes-gemma-knn-neighbours
+  data_files: eunis/sentences/yes/gemma/knn/neighbours.parquet
+- config_name: eunis-sentences-yes-gemma-knn-metrics
+  data_files: eunis/sentences/yes/gemma/knn/metrics.parquet
+- config_name: eunis-sentences-yes-gemma-places-predictions
+  data_files: eunis/sentences/yes/gemma/knn_places/predictions.parquet
+- config_name: eunis-sentences-yes-gemma-places-metrics
+  data_files: eunis/sentences/yes/gemma/knn_places/metrics.parquet
+- config_name: eunis-sentences-no-gemma-predictions
+  data_files: eunis/sentences/no/gemma/predictions.parquet
+- config_name: eunis-sentences-no-gemma-metrics
+  data_files: eunis/sentences/no/gemma/metrics.parquet
+- config_name: eunis-sentences-no-gemma-knn-predictions
+  data_files: eunis/sentences/no/gemma/knn/predictions.parquet
+- config_name: eunis-sentences-no-gemma-knn-neighbours
+  data_files: eunis/sentences/no/gemma/knn/neighbours.parquet
+- config_name: eunis-sentences-no-gemma-knn-metrics
+  data_files: eunis/sentences/no/gemma/knn/metrics.parquet
+- config_name: eunis-sentences-no-gemma-places-predictions
+  data_files: eunis/sentences/no/gemma/knn_places/predictions.parquet
+- config_name: eunis-sentences-no-gemma-places-metrics
+  data_files: eunis/sentences/no/gemma/knn_places/metrics.parquet
+- config_name: worldcover-sentences-yes-lfm-predictions
+  data_files: worldcover/sentences/yes/lfm/predictions.parquet
+- config_name: worldcover-sentences-yes-lfm-metrics
+  data_files: worldcover/sentences/yes/lfm/metrics.parquet
+- config_name: eunis-photos-lfm-predictions
+  data_files: eunis/photos/lfm/predictions.parquet
+- config_name: eunis-photos-lfm-metrics
+  data_files: eunis/photos/lfm/metrics.parquet
+- config_name: eunis-photos-lfm-knn-predictions
+  data_files: eunis/photos/lfm/knn/predictions.parquet
+- config_name: eunis-photos-lfm-knn-neighbours
+  data_files: eunis/photos/lfm/knn/neighbours.parquet
+- config_name: eunis-photos-lfm-knn-metrics
+  data_files: eunis/photos/lfm/knn/metrics.parquet
 ---
 
 # GeoReSeT Corpus Assessment
@@ -132,12 +132,12 @@ One folder per run. Each holds the model's answer for every text (`predictions.p
 
 | Folder | Eval | Texts | In the pool | Labelled or captioned by |
 |---|---|---|---|---|
-| [`landuse-yes-lfm/`](landuse-yes-lfm/README.md) | EUNIS habitats, corpus sentences | describes land use | 10 | LFM2.5-2.6B |
-| [`landuse-no-lfm/`](landuse-no-lfm/README.md) | EUNIS habitats, corpus sentences | does not | 20 | LFM2.5-2.6B |
-| [`landuse-yes-gemma/`](landuse-yes-gemma/README.md) | EUNIS habitats, corpus sentences | describes land use | 30 | Gemma 4 E4B-it |
-| [`landuse-no-gemma/`](landuse-no-gemma/README.md) | EUNIS habitats, corpus sentences | does not | 35 | Gemma 4 E4B-it |
-| [`worldcover-lfm/`](worldcover-lfm/README.md) | WorldCover land cover, corpus sentences | describes land use | 10 | LFM2.5-2.6B |
-| [`photos-lfm/`](photos-lfm/README.md) | EUNIS habitats, photo captions | photo captions | 10 | LFM3-VL-2B |
+| [`eunis/sentences/yes/lfm/`](eunis/sentences/yes/lfm/README.md) | EUNIS habitats, corpus sentences | describes land use | 10 | LFM2.5-2.6B |
+| [`eunis/sentences/no/lfm/`](eunis/sentences/no/lfm/README.md) | EUNIS habitats, corpus sentences | does not | 20 | LFM2.5-2.6B |
+| [`eunis/sentences/yes/gemma/`](eunis/sentences/yes/gemma/README.md) | EUNIS habitats, corpus sentences | describes land use | 30 | Gemma 4 E4B-it |
+| [`eunis/sentences/no/gemma/`](eunis/sentences/no/gemma/README.md) | EUNIS habitats, corpus sentences | does not | 35 | Gemma 4 E4B-it |
+| [`worldcover/sentences/yes/lfm/`](worldcover/sentences/yes/lfm/README.md) | WorldCover land cover, corpus sentences | describes land use | 10 | LFM2.5-2.6B |
+| [`eunis/photos/lfm/`](eunis/photos/lfm/README.md) | EUNIS habitats, photo captions | photo captions | 10 | LFM3-VL-2B |
 
 ## How to use it
 
@@ -146,7 +146,7 @@ Every file is a dataset config named after its folder and file: `<folder>-predic
 ```python
 from datasets import load_dataset
 
-answers = load_dataset("NoeFlandre/GeoReSeT-Corpus-Assessment", "landuse-yes-lfm-predictions", split="train")
+answers = load_dataset("NoeFlandre/GeoReSeT-Corpus-Assessment", "eunis-sentences-yes-lfm-predictions", split="train")
 ```
 
 To read many files, download the repository once and read it locally:
@@ -156,7 +156,7 @@ import polars as pl
 from huggingface_hub import snapshot_download
 
 root = snapshot_download("NoeFlandre/GeoReSeT-Corpus-Assessment", repo_type="dataset", allow_patterns=["*/metrics.parquet", "*/summary.json"])
-metrics = pl.read_parquet(f"{root}/landuse-yes-lfm/metrics.parquet")
+metrics = pl.read_parquet(f"{root}/eunis/sentences/yes/lfm/metrics.parquet")
 ```
 
 Rows are in sampling order, so the first 1,000 or 10,000 rows of a predictions file are a fair, evenly spread smaller sample. Their scores are in `metrics.parquet`.
@@ -264,33 +264,33 @@ Where each sample was drawn from: the texts per H3 cell, the places (polygons) t
 
 ### EUNIS habitats, corpus sentences: LFM2.5-2.6B, describes land use
 
-![Where the sample is: texts per H3 cell](landuse-yes-lfm/assets/worldmap.png)
-![Neighbour and test regions](landuse-yes-lfm/assets/knn_split.png)
+![Where the sample is: texts per H3 cell](eunis/sentences/yes/lfm/assets/worldmap.png)
+![Neighbour and test regions](eunis/sentences/yes/lfm/assets/knn_split.png)
 
 ### EUNIS habitats, corpus sentences: LFM2.5-2.6B, does not
 
-![Where the sample is: texts per H3 cell](landuse-no-lfm/assets/worldmap.png)
-![Neighbour and test regions](landuse-no-lfm/assets/knn_split.png)
+![Where the sample is: texts per H3 cell](eunis/sentences/no/lfm/assets/worldmap.png)
+![Neighbour and test regions](eunis/sentences/no/lfm/assets/knn_split.png)
 
 ### EUNIS habitats, corpus sentences: Gemma 4 E4B-it, describes land use
 
-![Where the sample is: texts per H3 cell](landuse-yes-gemma/assets/worldmap.png)
-![Neighbour and test regions](landuse-yes-gemma/assets/knn_split.png)
+![Where the sample is: texts per H3 cell](eunis/sentences/yes/gemma/assets/worldmap.png)
+![Neighbour and test regions](eunis/sentences/yes/gemma/assets/knn_split.png)
 
 ### EUNIS habitats, corpus sentences: Gemma 4 E4B-it, does not
 
-![Where the sample is: texts per H3 cell](landuse-no-gemma/assets/worldmap.png)
-![Neighbour and test regions](landuse-no-gemma/assets/knn_split.png)
+![Where the sample is: texts per H3 cell](eunis/sentences/no/gemma/assets/worldmap.png)
+![Neighbour and test regions](eunis/sentences/no/gemma/assets/knn_split.png)
 
 ### WorldCover land cover, corpus sentences: LFM2.5-2.6B, describes land use
 
-![Where the sample is: texts per H3 cell](worldcover-lfm/assets/worldmap.png)
+![Where the sample is: texts per H3 cell](worldcover/sentences/yes/lfm/assets/worldmap.png)
 
 ### EUNIS habitats, photo captions: LFM3-VL-2B captions
 
-![Where the sample is: texts per H3 cell](photos-lfm/assets/worldmap.png)
-![The places (polygons) of the sample](photos-lfm/assets/polygons.png)
-![Neighbour and test regions](photos-lfm/assets/knn_split.png)
+![Where the sample is: texts per H3 cell](eunis/photos/lfm/assets/worldmap.png)
+![The places (polygons) of the sample](eunis/photos/lfm/assets/polygons.png)
+![Neighbour and test regions](eunis/photos/lfm/assets/knn_split.png)
 
 ## Data fields
 
