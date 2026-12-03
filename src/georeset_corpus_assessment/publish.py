@@ -176,17 +176,17 @@ def redraw_operations(
 
     Each folder's maps come from its published files: ``predictions.parquet``,
     ``summary.json`` and ``knn/regions.parquet``. The places map needs the
-    folder's polygons, given in ``shapes`` by folder name.
+    folder's polygons, given in ``shapes`` by folder path.
     """
     uploads = []
-    for summary in sorted(snapshot.glob(f"*/{SUMMARY}")):
+    for summary in sorted(snapshot.glob(f"**/{SUMMARY}")):
         folder = summary.parent
         regions = folder / "knn" / "regions.parquet"
         maps = Maps(
             land,
             json.loads(summary.read_text(encoding="utf-8")).get("unit", "sentence"),
             pl.read_parquet(regions) if regions.exists() else None,
-            shapes.get(folder.name, ()),
+            shapes.get(folder.relative_to(snapshot).as_posix(), ()),
         )
         rows = pl.read_parquet(folder / PREDICTIONS, columns=["cell", "lon", "lat"])
         uploads += [

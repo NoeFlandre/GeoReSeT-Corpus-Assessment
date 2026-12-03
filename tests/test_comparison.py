@@ -225,7 +225,7 @@ def test_photo_knn_without_places_lists_its_knn_but_no_place_configs(
         captioner="gemma",
     )
     text = render_comparison([make_variant(legend, "yes", 10), photos])
-    assert "- config_name: worldcover-eunis-photos-gemma-knn-metrics\n" in text
+    assert "- config_name: worldcover-photos-gemma-knn-metrics\n" in text
     assert "worldcover-eunis-photos-gemma-places" not in text
     assert "|  | Nearest neighbours, k=1 | 0.100 | 0.010 |" in text
     assert text.count("Nearest neighbours per place, k=") == 1

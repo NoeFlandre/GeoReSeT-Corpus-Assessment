@@ -51,23 +51,19 @@ def test_legacy_cleanup_keeps_the_photo_and_landuse_folders() -> None:
     assert deleted == ["old.parquet"]
 
 
-def test_legacy_cleanup_removes_the_retired_folders_and_item_files() -> None:
+def test_legacy_cleanup_removes_every_folder_outside_the_layout() -> None:
     paths = [
-        "landuse-yes-gemma4-e4b-p2fb4856/metrics.parquet",
-        "eunis/sentences/yes/gemma/metrics.parquet",
-        "eunis/sentences/yes/gemma/data/item-00000.parquet",
-        "eunis/sentences/yes/gemma/predictions.parquet",
-        "landuse-yes/metrics.parquet",
+        "README.md",
         "eunis/sentences/yes/lfm/metrics.parquet",
-        "landuse-no/README.md",
-        "eunis/sentences/no/lfm/README.md",
+        "landuse-yes/metrics.parquet",
+        "landuse-yes-gemma/data/item-00000.parquet",
+        "photos-lfm/README.md",
     ]
     deleted = [operation.path_in_repo for operation in legacy_deletions(paths)]
     assert deleted == [
-        "landuse-no/README.md",
-        "eunis/sentences/yes/gemma/data/item-00000.parquet",
-        "landuse-yes-gemma4-e4b-p2fb4856/metrics.parquet",
+        "landuse-yes-gemma/data/item-00000.parquet",
         "landuse-yes/metrics.parquet",
+        "photos-lfm/README.md",
     ]
 
 

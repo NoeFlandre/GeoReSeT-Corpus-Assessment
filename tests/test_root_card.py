@@ -45,7 +45,7 @@ def write_folder(folder: Path, legend: Legend, *, places: bool) -> None:
 def test_a_hub_folder_reads_back_as_its_pool(tmp_path: Path, legend: Legend) -> None:
     write_folder(tmp_path / "worldcover/photos/gemma", legend, places=False)
 
-    pool = hub_variant(tmp_path / "worldcover/photos/gemma")
+    pool = hub_variant(tmp_path / "worldcover/photos/gemma", "worldcover/photos/gemma")
 
     assert (pool.landuse, pool.task, pool.unit, pool.captioner, pool.pool) == (
         "photos",
