@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from shapely.geometry import Polygon, box
+from shapely.geometry import box
 
 from georeset_corpus_assessment.labelling import (
     NODATA,
@@ -12,11 +12,8 @@ from georeset_corpus_assessment.labelling import (
     WGS84,
     centroid_label,
     label_polygon,
-    label_polygons,
-    load_legend,
     point_codes,
     polygon_shares,
-    to_raster_crs,
 )
 from support import write_raster
 
@@ -38,7 +35,6 @@ def test_polygon_over_one_class_has_that_class_alone(raster_path: Path) -> None:
     assert label.method == "polygon"
     assert label.codes == (1,)
     assert label.shares == (1.0,)
-    assert label.max_code == 1
 
 
 def test_polygon_over_two_classes_shares_and_dominant(raster_path: Path) -> None:
@@ -49,7 +45,6 @@ def test_polygon_over_two_classes_shares_and_dominant(raster_path: Path) -> None
     assert label.codes == (1, 2)
     assert sum(label.shares) == pytest.approx(1.0)
     assert label.shares == pytest.approx((0.5, 0.5))
-    assert label.max_code == 1  # a tie goes to the lower code
 
 
 def test_polygon_with_no_pixel_centre_falls_back_to_its_centroid(
@@ -101,12 +96,6 @@ def test_centroid_on_nodata_is_reported(raster_path: Path) -> None:
     assert label.reason == "nodata"
 
 
-def test_label_polygons_labels_each_polygon_in_order(raster_path: Path) -> None:
-    labels = label_polygons([box(0.5, 0.5, 4.5, 9.5), box(20, 20, 21, 21)], raster_path)
-    assert [label.method for label in labels] == ["polygon", None]
-    assert labels[1].reason == "bounding_box_no_overlap"
-
-
 def test_point_codes_read_the_pixel_under_each_point(raster_path: Path) -> None:
     from pyproj import Transformer  # noqa: PLC0415
 
@@ -125,14 +114,3 @@ def test_point_codes_read_the_pixel_under_each_point(raster_path: Path) -> None:
 
 def test_point_codes_with_no_points_inside_returns_nones(raster_path: Path) -> None:
     assert point_codes([0.0], [0.0], raster_path) == [None]
-
-
-def test_to_raster_crs_projects_wgs84_geometries() -> None:
-    projected = to_raster_crs([Polygon([(0, 40), (1, 40), (1, 41), (0, 41)])])
-    assert projected[0].bounds[0] != 0.0
-
-
-def test_load_legend_maps_codes_to_labels(tmp_path: Path) -> None:
-    path = tmp_path / "legend.csv"
-    path.write_text("Code,Label\n1,Forest\n2,Grassland\n", encoding="utf-8")
-    assert load_legend(path) == {1: "Forest", 2: "Grassland"}

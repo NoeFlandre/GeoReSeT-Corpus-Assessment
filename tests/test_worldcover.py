@@ -84,9 +84,7 @@ def test_polygons_are_labelled_through_the_vrt(tmp_path: Path) -> None:
 
 
 def test_gold_keeps_classes_at_a_tenth_or_more() -> None:
-    label = Label(
-        codes=(10, 30, 50), shares=(0.6, 0.35, 0.05), max_code=10, method="polygon"
-    )
+    label = Label(codes=(10, 30, 50), shares=(0.6, 0.35, 0.05), method="polygon")
     assert gold_codes(label) == [10, 30]
 
 
@@ -103,9 +101,9 @@ def test_with_gold_keeps_labelled_rows_and_renumbers_positions() -> None:
 
     order = pl.DataFrame({"id": ["a", "b", "c"], "position": [0, 1, 2]})
     labels = [
-        Label(codes=(10,), shares=(1.0,), max_code=10, method="polygon"),
+        Label(codes=(10,), shares=(1.0,), method="polygon"),
         Label(reason="all_nodata"),
-        Label(codes=(30,), shares=(1.0,), max_code=30, method="polygon"),
+        Label(codes=(30,), shares=(1.0,), method="polygon"),
     ]
     kept = with_gold(order, labels, limit=5)
     assert kept["id"].to_list() == ["a", "c"]

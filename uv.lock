@@ -1112,7 +1112,6 @@ gpu = [
     { name = "vllm", marker = "sys_platform == 'linux'" },
 ]
 labelling = [
-    { name = "pyproj" },
     { name = "rasterio" },
     { name = "shapely" },
 ]
@@ -1144,7 +1143,6 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.10" },
     { name = "numpy", specifier = ">=2.3" },
     { name = "polars", extras = ["rtcompat"], specifier = ">=2.1.0" },
-    { name = "pyproj", marker = "extra == 'labelling'", specifier = ">=3.6" },
     { name = "rasterio", marker = "extra == 'labelling'", specifier = ">=1.4" },
     { name = "shapely", marker = "extra == 'labelling'", specifier = ">=2.0" },
     { name = "vllm", marker = "sys_platform == 'linux' and extra == 'gpu'", specifier = "==0.34.0" },
