@@ -40,7 +40,7 @@ WORLD = (-HALF_TURN, HALF_TURN, -90.0, 90.0)
 # The figure, in inches: the map takes the full width at the 2:1 shape of the
 # world, with a band for the title above it and one for the key below it.
 WIDTH, HEIGHT, TITLE_BAND, KEY_BAND = 12.0, 7.6, 0.5, 1.1
-# The shared dark style of the GeoReSeT maps.
+# The dark style of the GeoReSeT maps, also used by the quality figures.
 BACKGROUND = "#0b0e14"
 LAND = "#1b2130"
 COAST = "#2e3648"

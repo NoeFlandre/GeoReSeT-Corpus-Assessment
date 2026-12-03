@@ -12,6 +12,7 @@ import polars as pl
 from matplotlib.figure import Figure
 
 from georeset_corpus_assessment.photos import CAPTIONERS
+from georeset_corpus_assessment.worldmap import AMBER, BACKGROUND, COAST, MAGENTA, TEXT
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -19,12 +20,6 @@ if TYPE_CHECKING:
 
     from matplotlib.axes import Axes
 
-# The shared dark style of the GeoReSeT figures and maps.
-BACKGROUND = "#0b0e14"
-COAST = "#2e3648"
-TEXT = "#d8dee9"
-AMBER = "#ffb000"
-MAGENTA = "#ff3d8b"
 DPI = 150
 TOP_LANGUAGES = 8
 FONT = 13
