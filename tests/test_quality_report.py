@@ -9,6 +9,7 @@ from georeset_corpus_assessment.quality_report import (
     render_figures,
     summarise,
     top_languages,
+    write_report,
 )
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -18,10 +19,8 @@ def _scores() -> pl.DataFrame:
     return pl.DataFrame(
         {
             "dataset": ["corpus"] * 5 + ["captions-gemma"],
-            "source": ["wikipedia", "wikipedia", "wikipedia", "website", "website"]
-            + ["flickr"],
-            "language": ["eng_Latn", "eng_Latn", "eng_Latn", "fra_Latn", "cmn_Hani"]
-            + ["eng_Latn"],
+            "source": ["wikipedia"] * 3 + ["website"] * 2 + ["flickr"],
+            "language": ["eng_Latn"] * 3 + ["fra_Latn", "cmn_Hani", "eng_Latn"],
             "words": [10, 20, 30, 40, None, 50],
             "sentences": [1, 2, 3, 4, 2, 1],
             "mtld": [40.0, 60.0, 80.0, 100.0, None, 30.0],
@@ -77,3 +76,12 @@ def test_render_figures_writes_one_png_per_metric(tmp_path: Path) -> None:
     )
     for path in paths:
         assert path.read_bytes().startswith(PNG_SIGNATURE)
+
+
+def test_write_report_writes_the_summary_table_and_one_figure_per_metric(
+    tmp_path: Path,
+) -> None:
+    paths = write_report(_scores(), tmp_path)
+    summary = pl.read_csv(tmp_path / "summary.csv")
+    assert set(summary["dimension"].to_list()) == {"source", "language"}
+    assert len(paths) == 1 + len(METRICS)

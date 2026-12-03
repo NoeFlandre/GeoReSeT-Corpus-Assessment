@@ -1,0 +1,141 @@
+"""Grid'5000 runs of the text quality audit: Hub reads, sampling and scoring.
+
+Each dataset is read at its pinned revision, sampled per source and language in
+one pass over its files, and scored with GlotLID. Only the logic called from here
+is unit-tested, in ``quality`` and ``quality_report``; these functions are I/O.
+Jobs run them through ``scripts/g5k/quality.sh``.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import polars as pl
+from huggingface_hub import hf_hub_download, snapshot_download
+
+from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.photos import CAPTIONERS
+from georeset_corpus_assessment.quality import CELLS, score_texts, stratified_head
+from georeset_corpus_assessment.quality_report import write_report
+from tools.abaca import with_backoff
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from georeset_corpus_assessment.quality import LanguageIdentifier
+
+DATASETS = ("corpus", *(f"captions-{key}" for key in CAPTIONERS))
+TEXT_COLUMNS = ("id", "text", "language", "source")
+
+
+def _download(repo: str, revision: str, pattern: str) -> Path:  # pragma: no cover
+    """Fetch the files matching ``pattern`` at a pinned revision, paced on HTTP 429."""
+    return Path(
+        with_backoff(
+            lambda: snapshot_download(
+                repo,
+                repo_type="dataset",
+                revision=revision,
+                allow_patterns=[pattern],
+                max_workers=4,
+            )
+        )
+    )
+
+
+def _corpus_parts(root: Path) -> Iterator[pl.DataFrame]:  # pragma: no cover
+    """Yield the sentences of each corpus file, with their text, language and source."""
+    for path in sorted((root / "data").rglob("*.parquet")):
+        yield pl.read_parquet(path, columns=list(TEXT_COLUMNS)).filter(
+            pl.col("text").is_not_null()
+        )
+
+
+def _caption_parts(
+    root: Path, captioner: str
+) -> Iterator[pl.DataFrame]:  # pragma: no cover
+    """Yield the captions of each shard, as texts in English, sourced by platform."""
+    folder = CAPTIONERS[captioner][1]
+    for path in sorted((root / "captions" / folder).glob("*.parquet")):
+        yield (
+            pl.read_parquet(path, columns=["platform", "photo_id", "caption"])
+            .filter(
+                pl.col("caption").is_not_null()
+                & (pl.col("caption").str.len_chars() > 0)
+            )
+            .select(
+                pl.concat_str(
+                    [pl.col("platform"), pl.col("photo_id").cast(pl.String)],
+                    separator="/",
+                ).alias("id"),
+                pl.col("caption").alias("text"),
+                pl.lit(settings.CAPTION_LANGUAGE).alias("language"),
+                pl.col("platform").alias("source"),
+            )
+        )
+
+
+def _sample(parts: Iterator[pl.DataFrame]) -> pl.DataFrame:  # pragma: no cover
+    """Keep the stratified head of all parts, one file at a time."""
+    kept: pl.DataFrame | None = None
+    for part in parts:
+        pool = part if kept is None else pl.concat([kept, part])
+        kept = stratified_head(pool, CELLS, settings.QUALITY_SAMPLE_SIZE, settings.SEED)
+    if kept is None:
+        message = "no texts to sample"
+        raise ValueError(message)
+    return kept
+
+
+def _language_identifier() -> LanguageIdentifier:  # pragma: no cover
+    """Load the GlotLID model at its pinned revision."""
+    import fasttext  # noqa: PLC0415 - only the quality extra installs it
+
+    path = with_backoff(
+        lambda: hf_hub_download(
+            settings.GLOTLID_MODEL,
+            settings.GLOTLID_FILE,
+            revision=settings.GLOTLID_REVISION,
+        )
+    )
+    return fasttext.load_model(path)
+
+
+def score_dataset(dataset: str, out_dir: Path) -> Path:  # pragma: no cover
+    """Sample one dataset, score the sample with GlotLID and write its scores."""
+    if dataset == "corpus":
+        root = _download(
+            settings.SOURCE_DATASET,
+            settings.SOURCE_DATASET_REVISION,
+            "data/**/*.parquet",
+        )
+        sample = _sample(_corpus_parts(root))
+    else:
+        captioner = dataset.removeprefix("captions-")
+        root = _download(
+            settings.PHOTO_DATASET,
+            settings.PHOTO_DATASET_REVISION,
+            f"captions/{CAPTIONERS[captioner][1]}/*.parquet",
+        )
+        sample = _sample(_caption_parts(root, captioner))
+    scores = score_texts(
+        sample["text"].to_list(),
+        sample["language"].to_list(),
+        _language_identifier(),
+    )
+    result = (
+        sample.drop("text")
+        .hstack(scores)
+        .with_columns(pl.lit(dataset).alias("dataset"))
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"scores-{dataset}.parquet"
+    result.write_parquet(path)
+    return path
+
+
+def report_scores(scores_dir: Path, out_dir: Path) -> list[Path]:  # pragma: no cover
+    """Build the summary table and boxplots from every scores file in a folder."""
+    files = sorted(scores_dir.glob("scores-*.parquet"))
+    return write_report(pl.concat([pl.read_parquet(path) for path in files]), out_dir)
