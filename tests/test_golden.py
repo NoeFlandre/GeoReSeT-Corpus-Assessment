@@ -6,12 +6,19 @@ them with ``GOLDEN_UPDATE=1 pytest tests/test_golden.py``.
 """
 
 import os
+from dataclasses import replace
 from pathlib import Path
 
-from georeset_corpus_assessment.card import render
+from georeset_corpus_assessment.card import (
+    render,
+    render_photo_card,
+    render_worldcover_card,
+)
+from georeset_corpus_assessment.comparison import render_comparison
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
 from support import full_card, make_results
+from test_comparison import make_variant
 
 GOLDEN = Path(__file__).parent / "golden"
 
@@ -31,3 +38,38 @@ def test_llm_only_card_is_unchanged(legend: Legend) -> None:
 
 def test_full_card_with_both_experiments_is_unchanged(legend: Legend) -> None:
     check_golden("card_full.md", full_card(legend))
+
+
+def test_photo_and_worldcover_cards_are_unchanged(legend: Legend) -> None:
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(1, 3))
+    summary = summarize(rows)
+    photo = render_photo_card(metrics, summary, 10, "gemma", "abcdef0123", task="eunis")
+    check_golden("card_photo.md", photo)
+    worldcover = render_worldcover_card(
+        metrics, summary, 10, "gemma4-e4b-p2fb4856", "no"
+    )
+    check_golden("card_worldcover.md", worldcover)
+
+
+def test_root_card_is_unchanged(legend: Legend) -> None:
+    yes = make_variant(legend, "yes", 10)
+    pools = [
+        yes,
+        make_variant(legend, "no", 20),
+        make_variant(legend, "yes", 30, "gemma4-e4b-p2fb4856"),
+        make_variant(legend, "no", 35, "gemma4-e4b-p2fb4856"),
+        replace(
+            yes, knn=None, places=None, folder="worldcover-lfm/", task="worldcover"
+        ),
+        replace(
+            yes,
+            landuse="photos",
+            places=None,
+            folder="photos-lfm/",
+            unit="photo",
+            captioner="lfm",
+            polygon_map=True,
+        ),
+    ]
+    check_golden("card_root.md", render_comparison(pools, ["A run still to come"]))

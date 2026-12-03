@@ -18,8 +18,8 @@ dependencies = [
 [project.optional-dependencies]
 # GPU workers only; installed on Grid'5000 with `uv sync --extra gpu`.
 gpu = ["vllm==0.34.0 ; sys_platform == 'linux'"]
-# EUNIS ground truth from the raster (labelling.py); installed with `--extra labelling`.
-labelling = ["pyproj>=3.6", "rasterio>=1.4", "shapely>=2.0"]
+# Ground truth from the EUNIS and WorldCover rasters (labelling.py); `--extra labelling`.
+labelling = ["rasterio>=1.4", "shapely>=2.0"]
 # Text quality audit (quality.py): GlotLID scores; installed with `--extra quality`.
 quality = ["fasttext-wheel>=0.9.2 ; sys_platform == 'linux'"]
 
@@ -52,6 +52,8 @@ dev = [
 line-length = 88
 target-version = "py313"
 src = ["src", "tests", "."]
+# Golden files are rendered output: formatting them would break the comparison.
+extend-exclude = ["tests/golden"]
 
 [tool.ruff.lint]
 select = ["ALL"]

@@ -51,8 +51,6 @@ WORLDCOVER_FOLDER = "worldcover-"
 VARIANT_FOLDER = "landuse-"
 PHOTO_FOLDER = "photos-"
 QUALITY_FOLDER = "quality/"
-# Every pool folder names the model that labelled its sentences.
-ROUND_FOLDERS = {settings.DEFAULT_ROUND: "lfm", "gemma4-e4b-p2fb4856": "gemma"}
 # Folders of earlier names, removed by the next publish of the comparison.
 RETIRED_FOLDERS = ("landuse-yes-gemma4-e4b-p2fb4856/", "landuse-yes/", "landuse-no/")
 # The answers were once one file per work item, in each folder's ``data/``.
@@ -199,19 +197,17 @@ def redraw_operations(
     return uploads
 
 
-def folder_prefix(record: dict) -> str:
-    """Return the folder of one run's results: a photo run names its own."""
-    if "folder" in record:
-        return f"{record['folder']}/"
-    return variant_prefix(
-        record["landuse"], record.get("round", settings.DEFAULT_ROUND)
-    )
-
-
 def variant_prefix(landuse: str, labelling_round: str = settings.DEFAULT_ROUND) -> str:
     """Return the folder of one land-use pool: the pool, then the labelling model."""
-    suffix = ROUND_FOLDERS.get(labelling_round, labelling_round)
+    suffix = settings.ROUND_FOLDERS.get(labelling_round, labelling_round)
     return f"{VARIANT_FOLDER}{landuse}-{suffix}/"
+
+
+def worldcover_folder(landuse: str, labelling_round: str) -> str:
+    """Return the Hub folder of a WorldCover run: yes runs keep their old names."""
+    short = settings.ROUND_FOLDERS[labelling_round]
+    pool = "" if landuse == "yes" else f"{landuse}-"
+    return f"{WORLDCOVER_FOLDER}{pool}{short}"
 
 
 def operations(

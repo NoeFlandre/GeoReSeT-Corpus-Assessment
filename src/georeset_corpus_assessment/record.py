@@ -1,0 +1,59 @@
+"""What a run is, as recorded in its root's ``variant.json`` by the prepare commands.
+
+Roots made before a key was recorded read with that key's default, so every
+command sees the same run whatever its age.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING
+
+from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.publish import variant_prefix
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+RECORD_FILE = "variant.json"
+# ``variant.json`` names the labelling round ``round``.
+_RENAMED = {"round": "labelling_round"}
+
+
+@dataclass(frozen=True)
+class RunRecord:
+    """One run: its pool, labelling round, task, unit and Hub folder."""
+
+    landuse: str
+    labelling_round: str = settings.DEFAULT_ROUND
+    task: str = "eunis"
+    unit: str = "sentence"
+    captioner: str = ""
+    source_revision: str = ""
+    folder: str = ""
+
+    @classmethod
+    def read(cls, root: Path) -> RunRecord:
+        """Read the record of the run in ``root``."""
+        written = json.loads((root / RECORD_FILE).read_text(encoding="utf-8"))
+        known = {field.name for field in fields(cls)}
+        named = {_RENAMED.get(key, key): value for key, value in written.items()}
+        return cls(**{key: value for key, value in named.items() if key in known})
+
+    @property
+    def prefix(self) -> str:
+        """Return the run's folder on the Hub, ending with a slash."""
+        if self.folder:
+            return f"{self.folder}/"
+        return variant_prefix(self.landuse, self.labelling_round)
+
+    @property
+    def dataset_revision(self) -> str:
+        """Return the revision of the run's source: its own, or the pinned corpus."""
+        return self.source_revision or settings.SOURCE_DATASET_REVISION
+
+
+def write_record(root: Path, record: dict[str, str]) -> None:
+    """Write the record of the run in ``root``, as the prepare commands give it."""
+    (root / RECORD_FILE).write_text(json.dumps(record), encoding="utf-8")

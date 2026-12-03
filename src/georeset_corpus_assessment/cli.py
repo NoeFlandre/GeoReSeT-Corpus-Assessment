@@ -80,10 +80,10 @@ from georeset_corpus_assessment.publish import (
     CardInputs,
     comparison_operations,
     finalize,
-    folder_prefix,
     legacy_deletions,
     operations,
     redraw_operations,
+    worldcover_folder,
 )
 from georeset_corpus_assessment.quality_hub import (
     DATASETS,
@@ -91,12 +91,12 @@ from georeset_corpus_assessment.quality_hub import (
     report_scores,
     score_dataset,
 )
+from georeset_corpus_assessment.record import RunRecord, write_record
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
 from georeset_corpus_assessment.search import GpuNearest
 from georeset_corpus_assessment.worker import Limits, WorkerJob, claim_count, work
 from georeset_corpus_assessment.worldcover import (
-    ROUND_SHORT,
     label_points,
     label_wkb,
     tile_corner,
@@ -107,6 +107,7 @@ from georeset_corpus_assessment.worldcover import (
 from georeset_corpus_assessment.worldcover import legend_table as worldcover_legend
 from georeset_corpus_assessment.worldcover import with_gold as with_worldcover_gold
 from georeset_corpus_assessment.worldmap import load_land
+from tools.abaca import with_backoff
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -120,189 +121,183 @@ STOP_BEFORE_END_MINUTES = 20
 IDLE_MINUTES = 10
 
 
-def main(argv: list[str] | None = None) -> int:  # pragma: no cover
+def main(argv: list[str] | None = None) -> int:
     """Parse the command line and dispatch to one command."""
     args = _build_parser().parse_args(argv)
     args.handler(args)
     return 0
 
 
-def _add_photo_commands(  # pragma: no cover
+def _command(
     commands: argparse._SubParsersAction,
-) -> None:
-    photos_cmd = commands.add_parser(
-        "prepare-photos", help="Build the photo pool and order"
-    )
-    photos_cmd.add_argument("--compact", type=Path, required=True)
-    photos_cmd.add_argument("--index", type=Path, required=True)
-    photos_cmd.add_argument("--raster", type=Path, required=True)
-    photos_cmd.add_argument("--out", type=Path, required=True)
-    photos_cmd.set_defaults(handler=_prepare_photos)
-
-    wc_photos_cmd = commands.add_parser(
-        "prepare-photos-worldcover", help="Build the WorldCover photo pool and order"
-    )
-    wc_photos_cmd.add_argument("--compact", type=Path, required=True)
-    wc_photos_cmd.add_argument("--index", type=Path, required=True)
-    wc_photos_cmd.add_argument("--out", type=Path, required=True)
-    wc_photos_cmd.add_argument("--workers", type=int, default=16)
-    wc_photos_cmd.add_argument("--oversample", type=int, default=130_000)
-    wc_photos_cmd.set_defaults(handler=_prepare_photos_worldcover)
-
-    photo_root_cmd = commands.add_parser(
-        "photo-root", help="Set up one captioner's run"
-    )
-    photo_root_cmd.add_argument("--prepared", type=Path, required=True)
-    photo_root_cmd.add_argument("--root", type=Path, required=True)
-    photo_root_cmd.add_argument(
-        "--captioner", choices=sorted(CAPTIONERS), required=True
-    )
-    photo_root_cmd.add_argument("--legend", type=Path)
-    photo_root_cmd.add_argument(
-        "--task", choices=("eunis", "worldcover"), default="eunis"
-    )
-    photo_root_cmd.add_argument("--revision", default=settings.PHOTO_DATASET_REVISION)
-    photo_root_cmd.set_defaults(handler=_photo_root)
+    name: str,
+    help_text: str,
+    handler: Callable[[argparse.Namespace], None],
+    *,
+    root: bool = True,
+) -> argparse.ArgumentParser:
+    """Add one command and its handler; most commands work on a run ``--root``."""
+    command = commands.add_parser(name, help=help_text)
+    if root:
+        command.add_argument("--root", type=Path, required=True)
+    command.set_defaults(handler=handler)
+    return command
 
 
-def _add_knn_commands(  # pragma: no cover
-    commands: argparse._SubParsersAction,
-) -> None:
-    vectors_cmd = commands.add_parser("knn-vectors", help="Keep the pool's vectors")
-    vectors_cmd.add_argument("--root", type=Path, required=True)
-    vectors_cmd.set_defaults(handler=_knn_vectors)
-
-    shapes_cmd = commands.add_parser(
-        "sample-shapes", help="Keep the polygons of the sample, for its map (CPU)"
-    )
-    shapes_cmd.add_argument("--root", type=Path, required=True)
-    shapes_cmd.set_defaults(handler=_sample_shapes)
-
-    embed_cmd = commands.add_parser(
-        "knn-embed", help="Embed the pool sentences with no stored vector (GPU)"
-    )
-    embed_cmd.add_argument("--root", type=Path, required=True)
-    embed_cmd.add_argument("--model-dir", type=Path, required=True)
-    # Photo captions are embedded up to 4,096 tokens, as in the photo dataset.
-    embed_cmd.add_argument("--max-tokens", type=int, default=512)
-    embed_cmd.set_defaults(handler=_knn_embed)
-
-    knn_cmd = commands.add_parser("knn", help="Run the KNN evaluation on one GPU")
-    knn_cmd.add_argument("--root", type=Path, required=True)
-    knn_cmd.set_defaults(handler=_knn)
-
-    places_cmd = commands.add_parser(
-        "knn-places", help="Run the per-place KNN on one GPU"
-    )
-    places_cmd.add_argument("--root", type=Path, required=True)
-    places_cmd.set_defaults(handler=_knn_places)
-
-
-def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="georeset-assess")
     commands = parser.add_subparsers(required=True)
+    _add_prepare_commands(commands)
+    _add_run_commands(commands)
+    _add_knn_commands(commands)
+    _add_publish_commands(commands)
+    _add_quality_commands(commands)
+    return parser
 
-    worldcover_cmd = commands.add_parser("prepare-worldcover", help="WorldCover pool")
-    worldcover_cmd.add_argument("--root", type=Path, required=True)
-    worldcover_cmd.add_argument("--parts", type=int, default=16)
-    worldcover_cmd.add_argument("--workers", type=int, default=16)
-    worldcover_cmd.add_argument("--oversample", type=int, default=140_000)
-    worldcover_cmd.add_argument(
-        "--round", choices=tuple(settings.LABELLING_ROUNDS), required=True
-    )
-    worldcover_cmd.add_argument("--landuse", choices=("yes", "no"), default="yes")
-    worldcover_cmd.set_defaults(handler=_prepare_worldcover)
 
-    prepare_cmd = commands.add_parser("prepare", help="Build the order and legend")
-    prepare_cmd.add_argument("--root", type=Path, required=True)
-    prepare_cmd.add_argument("--parts", type=int, default=16)
-    prepare_cmd.add_argument(
-        "--landuse", choices=settings.LANDUSE_CHOICES, default="yes"
+def _add_prepare_commands(commands: argparse._SubParsersAction) -> None:
+    rounds = tuple(settings.LABELLING_ROUNDS)
+    worldcover = _command(
+        commands, "prepare-worldcover", "WorldCover pool", _prepare_worldcover
     )
-    prepare_cmd.add_argument(
+    worldcover.add_argument("--parts", type=int, default=16)
+    worldcover.add_argument("--workers", type=int, default=16)
+    worldcover.add_argument("--oversample", type=int, default=140_000)
+    worldcover.add_argument("--round", choices=rounds, required=True)
+    worldcover.add_argument("--landuse", choices=("yes", "no"), default="yes")
+
+    prepare = _command(commands, "prepare", "Build the order and legend", _prepare)
+    prepare.add_argument("--parts", type=int, default=16)
+    prepare.add_argument("--landuse", choices=settings.LANDUSE_CHOICES, default="yes")
+    prepare.add_argument(
         "--round",
-        choices=tuple(settings.LABELLING_ROUNDS),
+        choices=rounds,
         default=settings.DEFAULT_ROUND,
         help="The labelling round whose land-use decisions pick the sentences",
     )
-    prepare_cmd.set_defaults(handler=_prepare)
 
-    _add_photo_commands(commands)
-    work_cmd = commands.add_parser("work", help="Answer queued items on one GPU")
-    work_cmd.add_argument("--root", type=Path, required=True)
+    photos = _command(
+        commands,
+        "prepare-photos",
+        "Build the photo pool and order",
+        _prepare_photos,
+        root=False,
+    )
+    for name in ("--compact", "--index", "--raster", "--out"):
+        photos.add_argument(name, type=Path, required=True)
+
+    worldcover_photos = _command(
+        commands,
+        "prepare-photos-worldcover",
+        "Build the WorldCover photo pool and order",
+        _prepare_photos_worldcover,
+        root=False,
+    )
+    for name in ("--compact", "--index", "--out"):
+        worldcover_photos.add_argument(name, type=Path, required=True)
+    worldcover_photos.add_argument("--workers", type=int, default=16)
+    worldcover_photos.add_argument("--oversample", type=int, default=130_000)
+
+    photo_root = _command(
+        commands, "photo-root", "Set up one captioner's run", _photo_root, root=False
+    )
+    photo_root.add_argument("--prepared", type=Path, required=True)
+    photo_root.add_argument("--root", type=Path, required=True)
+    photo_root.add_argument("--captioner", choices=sorted(CAPTIONERS), required=True)
+    photo_root.add_argument("--legend", type=Path)
+    photo_root.add_argument("--task", choices=("eunis", "worldcover"), default="eunis")
+    photo_root.add_argument("--revision", default=settings.PHOTO_DATASET_REVISION)
+
+
+def _add_run_commands(commands: argparse._SubParsersAction) -> None:
+    work_cmd = _command(commands, "work", "Answer queued items on one GPU", _work)
     work_cmd.add_argument("--job", required=True)
     work_cmd.add_argument("--model-dir", type=Path, required=True)
     work_cmd.add_argument("--walltime-minutes", type=int, required=True)
     work_cmd.add_argument("--memory-mib", type=int, required=True)
     work_cmd.add_argument("--gpu", required=True)
-    work_cmd.set_defaults(handler=_work)
 
-    control_cmd = commands.add_parser("control", help="Run the controller loop")
-    control_cmd.add_argument("--root", type=Path, required=True)
-    control_cmd.add_argument("--hours", type=float, required=True)
-    control_cmd.set_defaults(handler=_control)
+    control = _command(commands, "control", "Run the controller loop", _control)
+    control.add_argument("--hours", type=float, required=True)
 
-    _add_knn_commands(commands)
 
-    fetch_cmd = commands.add_parser("fetch", help="Download the published results")
-    fetch_cmd.add_argument("--root", type=Path, required=True)
-    fetch_cmd.set_defaults(handler=_fetch)
-
-    finalize_cmd = commands.add_parser("finalize", help="Score and write the card")
-    finalize_cmd.add_argument("--root", type=Path, required=True)
-    finalize_cmd.set_defaults(handler=_finalize)
-
-    publish_cmd = commands.add_parser("publish", help="Upload one pool to the Hub")
-    publish_cmd.add_argument("--root", type=Path, required=True)
-    publish_cmd.set_defaults(handler=_publish)
-
-    redraw_cmd = commands.add_parser(
-        "redraw-maps", help="Redraw every published map, in one commit"
+def _add_knn_commands(commands: argparse._SubParsersAction) -> None:
+    _command(commands, "knn-vectors", "Keep the pool's vectors", _knn_vectors)
+    _command(
+        commands,
+        "sample-shapes",
+        "Keep the polygons of the sample, for its map (CPU)",
+        _sample_shapes,
     )
-    redraw_cmd.add_argument("--snapshot", type=Path, required=True)
-    redraw_cmd.add_argument(
+    embed = _command(
+        commands,
+        "knn-embed",
+        "Embed the pool sentences with no stored vector (GPU)",
+        _knn_embed,
+    )
+    embed.add_argument("--model-dir", type=Path, required=True)
+    # Photo captions are embedded up to 4,096 tokens, as in the photo dataset.
+    embed.add_argument("--max-tokens", type=int, default=512)
+    _command(commands, "knn", "Run the KNN evaluation on one GPU", _knn)
+    _command(commands, "knn-places", "Run the per-place KNN on one GPU", _knn_places)
+
+
+def _add_publish_commands(commands: argparse._SubParsersAction) -> None:
+    _command(commands, "fetch", "Download the published results", _fetch)
+    _command(commands, "finalize", "Score and write the card", _finalize)
+    _command(commands, "publish", "Upload one pool to the Hub", _publish)
+
+    redraw = _command(
+        commands,
+        "redraw-maps",
+        "Redraw every published map, in one commit",
+        _redraw_maps,
+        root=False,
+    )
+    redraw.add_argument("--snapshot", type=Path, required=True)
+    redraw.add_argument(
         "--shapes",
         nargs="*",
         default=[],
         metavar="FOLDER=ROOT",
         help="The run root whose shapes.parquet holds a folder's polygons",
     )
-    redraw_cmd.set_defaults(handler=_redraw_maps)
 
-    comparison_cmd = commands.add_parser(
-        "publish-comparison", help="Upload both pools and the comparison, one commit"
+    comparison = _command(
+        commands,
+        "publish-comparison",
+        "Upload both pools and the comparison, one commit",
+        _publish_comparison,
+        root=False,
     )
-    comparison_cmd.add_argument("--roots", type=Path, nargs="+", required=True)
-    comparison_cmd.add_argument(
+    comparison.add_argument("--roots", type=Path, nargs="+", required=True)
+    comparison.add_argument(
         "--pending", nargs="*", default=[], help="Runs still to come, one line each"
     )
-    comparison_cmd.add_argument(
+    comparison.add_argument(
         "--tag", default="", help="Tag the published commit, for example v1.0"
     )
-    comparison_cmd.set_defaults(handler=_publish_comparison)
-
-    _add_quality_commands(commands)
-    return parser
 
 
-def _add_quality_commands(  # pragma: no cover
-    commands: argparse._SubParsersAction,
-) -> None:
-    quality_cmd = commands.add_parser("quality", help="Text quality audit")
-    quality_commands = quality_cmd.add_subparsers(required=True)
-    score_cmd = quality_commands.add_parser("score", help="Score one sample")
-    score_cmd.add_argument("--dataset", choices=DATASETS, required=True)
-    score_cmd.add_argument("--out", type=Path, required=True)
-    score_cmd.set_defaults(handler=_quality_score)
-    report_cmd = quality_commands.add_parser("report", help="Summary and boxplots")
-    report_cmd.add_argument("--scores", type=Path, required=True)
-    report_cmd.add_argument("--out", type=Path, required=True)
-    report_cmd.set_defaults(handler=_quality_report)
-    card_cmd = quality_commands.add_parser(
-        "card", help="Add the audit to the live root card, with its figures"
+def _add_quality_commands(commands: argparse._SubParsersAction) -> None:
+    quality = commands.add_parser("quality", help="Text quality audit")
+    audit = quality.add_subparsers(required=True)
+    score = _command(audit, "score", "Score one sample", _quality_score, root=False)
+    score.add_argument("--dataset", choices=DATASETS, required=True)
+    score.add_argument("--out", type=Path, required=True)
+    report = _command(
+        audit, "report", "Summary and boxplots", _quality_report, root=False
     )
-    card_cmd.add_argument("--report", type=Path, required=True)
-    card_cmd.set_defaults(handler=_quality_card)
+    report.add_argument("--scores", type=Path, required=True)
+    report.add_argument("--out", type=Path, required=True)
+    card = _command(
+        audit,
+        "card",
+        "Add the audit to the live root card, with its figures",
+        _quality_card,
+        root=False,
+    )
+    card.add_argument("--report", type=Path, required=True)
 
 
 def _quality_score(args: argparse.Namespace) -> None:  # pragma: no cover
@@ -330,32 +325,19 @@ def _source_files(
 
 # Hub reads are paced: a pause before each file, and back-off on HTTP 429.
 HUB_PAUSE_S = 2.0
-HUB_RETRIES = 6
-RATE_LIMITED = 429
 
 
 def _hub_file(name: str, revision: str) -> str:  # pragma: no cover
     """Download one file of the source dataset, paced and retried on HTTP 429."""
-    from huggingface_hub.errors import HfHubHTTPError  # noqa: PLC0415
-
-    delay = HUB_PAUSE_S
-    for attempt in range(HUB_RETRIES):
-        time.sleep(HUB_PAUSE_S)
-        try:
-            return hf_hub_download(
-                settings.SOURCE_DATASET,
-                filename=name,
-                repo_type="dataset",
-                revision=revision,
-            )
-        except HfHubHTTPError as error:
-            status = getattr(error.response, "status_code", None)
-            if status != RATE_LIMITED or attempt == HUB_RETRIES - 1:
-                raise
-            time.sleep(delay)
-            delay *= 2
-    msg = f"{name}: still rate limited"
-    raise RuntimeError(msg)
+    time.sleep(HUB_PAUSE_S)
+    return with_backoff(
+        lambda: hf_hub_download(
+            settings.SOURCE_DATASET,
+            filename=name,
+            repo_type="dataset",
+            revision=revision,
+        )
+    )
 
 
 def _read_source(
@@ -378,14 +360,6 @@ def _kept_rows(
     rows = pl.scan_parquet(path).filter(pl.col(key).is_in(wanted.implode())).collect()
     Path(path).resolve().unlink()
     return rows
-
-
-def worldcover_folder(landuse: str, labelling_round: str) -> str:
-    """Return the Hub folder of a WorldCover run: yes runs keep their old names."""
-    short = ROUND_SHORT[labelling_round]
-    return (
-        f"worldcover-{short}" if landuse == "yes" else f"worldcover-{landuse}-{short}"
-    )
 
 
 def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
@@ -423,7 +397,7 @@ def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
         "task": "worldcover",
         "folder": worldcover_folder(args.landuse, args.round),
     }
-    (args.root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
+    write_record(args.root, record)
     sizes = f"pool {pool.height:,}, labelled {head.height:,}, order {order.height:,}"
     print(sizes)  # noqa: T201
 
@@ -448,9 +422,7 @@ def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
     args.root.mkdir(parents=True, exist_ok=True)
     order.write_parquet(args.root / "order.parquet")
     pool.select(POOL_COLUMNS).write_parquet(args.root / "pool.parquet")
-    (args.root / "variant.json").write_text(
-        json.dumps({"landuse": args.landuse, "round": args.round}), encoding="utf-8"
-    )
+    write_record(args.root, {"landuse": args.landuse, "round": args.round})
     legend_csv = args.root / "eunis_legend_detailed.csv"
     urllib.request.urlretrieve(settings.LEGEND_URL, legend_csv)  # noqa: S310
     legend_table_from_csv(legend_csv).write_parquet(args.root / "legend.parquet")
@@ -529,13 +501,14 @@ def _photo_root(args: argparse.Namespace) -> None:  # pragma: no cover
         "folder": folder,
         "source_revision": args.revision,
     }
-    (args.root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
+    write_record(args.root, record)
 
 
 def _work(args: argparse.Namespace) -> None:  # pragma: no cover
     from georeset_corpus_assessment.engine import VllmEngine  # noqa: PLC0415
 
     started = time.monotonic()
+    record = RunRecord.read(args.root)
     engine = VllmEngine(args.model_dir, args.memory_mib)
     job = WorkerJob(
         order=pl.read_parquet(args.root / "order.parquet"),
@@ -546,11 +519,11 @@ def _work(args: argparse.Namespace) -> None:  # pragma: no cover
         config=RunConfig(
             model_id=settings.MODEL_ID,
             model_revision=settings.MODEL_REVISION,
-            dataset_revision=_source_revision(args.root),
+            dataset_revision=record.dataset_revision,
             seed=settings.SEED,
             engine=settings.ENGINE,
             gpu=args.gpu,
-            task=_record(args.root).get("task", "eunis"),
+            task=record.task,
         ),
         item_size=settings.ITEM_SIZE,
     )
@@ -609,7 +582,7 @@ def _write_atomic(path: Path, text: str) -> None:  # pragma: no cover
 
 def _knn_vectors(args: argparse.Namespace) -> None:  # pragma: no cover
     pool = pl.read_parquet(args.root / "pool.parquet", columns=["id", "text"])
-    decisions = settings.LABELLING_ROUNDS[_round(args.root)]
+    decisions = settings.LABELLING_ROUNDS[RunRecord.read(args.root).labelling_round]
     keys = _read_source([decisions], ["id", "text_sha256"]).filter(
         pl.col("id").is_in(pool["id"].implode())
     )
@@ -713,7 +686,7 @@ def _knn_places(args: argparse.Namespace) -> None:  # pragma: no cover
 
 def _fetch(args: argparse.Namespace) -> None:  # pragma: no cover
     # The published answers become the one result item that finalize reads.
-    path = f"{folder_prefix(_record(args.root))}{PREDICTIONS}"
+    path = f"{RunRecord.read(args.root).prefix}{PREDICTIONS}"
     snapshot_download(
         settings.RESULTS_DATASET,
         repo_type="dataset",
@@ -730,18 +703,19 @@ def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
     legend = load_legend(pl.read_parquet(args.root / "legend.parquet"))
     pool = pl.scan_parquet(args.root / "pool.parquet").select(pl.len()).collect().item()
     knn, places = _knn_and_places(args.root)
+    record = RunRecord.read(args.root)
     inputs = CardInputs(
         legend,
         load_land(),
         pool,
-        landuse=_landuse(args.root),
+        landuse=record.landuse,
         knn=knn,
         places=places,
-        labelling_round=_round(args.root),
-        unit=_record(args.root).get("unit", "sentence"),
-        captioner=_record(args.root).get("captioner", ""),
-        source_revision=_record(args.root).get("source_revision", ""),
-        task=_record(args.root).get("task", "eunis"),
+        labelling_round=record.labelling_round,
+        unit=record.unit,
+        captioner=record.captioner,
+        source_revision=record.source_revision,
+        task=record.task,
         shapes=_shapes(args.root),
     )
     metrics = finalize(args.root / "results", args.root / "final", inputs)
@@ -760,32 +734,9 @@ def _knn_and_places(
     )
 
 
-def _variant_record(root: Path) -> dict:  # pragma: no cover
-    return json.loads((root / "variant.json").read_text(encoding="utf-8"))
-
-
-def _record(root: Path) -> dict:  # pragma: no cover
-    return _variant_record(root)
-
-
-def _source_revision(root: Path) -> str:  # pragma: no cover
-    # A photo run records its own source; a corpus run the pinned corpus revision.
-    return (
-        _variant_record(root).get("source_revision") or settings.SOURCE_DATASET_REVISION
-    )
-
-
-def _landuse(root: Path) -> str:  # pragma: no cover
-    return _variant_record(root)["landuse"]
-
-
-def _round(root: Path) -> str:  # pragma: no cover
-    # Roots made before the rounds were recorded are from the default round.
-    return _variant_record(root).get("round", settings.DEFAULT_ROUND)
-
-
 def _variant(root: Path) -> Variant:  # pragma: no cover
     record = json.loads((root / "final" / "summary.json").read_text(encoding="utf-8"))
+    run = RunRecord.read(root)
     knn, places = _knn_and_places(root)
     return Variant(
         landuse=record["landuse"],
@@ -796,7 +747,8 @@ def _variant(root: Path) -> Variant:  # pragma: no cover
         places=places,
         polygon_map=(root / "final" / POLYGON_MAP).exists(),
         labelling_round=record.get("labelling_round", settings.DEFAULT_ROUND),
-        folder=folder_prefix(_record(root)) if "folder" in _record(root) else "",
+        # A pool in a land-use folder has no folder of its own on the root card.
+        folder=run.prefix if run.folder else "",
         task=record.get("task", "eunis"),
         unit=record.get("unit", "sentence"),
         captioner=record.get("captioner", ""),
@@ -813,14 +765,13 @@ def _read[T](
 
 
 def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
-    landuse, labelling_round = _landuse(args.root), _round(args.root)
+    record = RunRecord.read(args.root)
     _commit(
         operations(
-            args.root / "final",
-            _experiment_folders(args.root),
-            prefix=folder_prefix(_record(args.root)),
+            args.root / "final", _experiment_folders(args.root), prefix=record.prefix
         ),
-        f"Publish the land use = {landuse} pool labelled by {labelling_round}",
+        f"Publish the land use = {record.landuse} pool labelled by "
+        f"{record.labelling_round}",
     )
 
 

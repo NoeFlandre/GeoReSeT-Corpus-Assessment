@@ -15,7 +15,7 @@ from georeset_corpus_assessment.labelling import Label, label_polygon, point_cod
 from georeset_corpus_assessment.pool import GOLD_MIN_SHARE
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
     from pathlib import Path
 
     from shapely.geometry.base import BaseGeometry
@@ -118,10 +118,6 @@ def label_polygons(
         return [label_polygon(g, src, NODATA, MAX_PIXELS) for g in geometries]
 
 
-# How each labelling round names its WorldCover folder.
-ROUND_SHORT = {"lfm25-dspark-p2fb4856": "lfm", "gemma4-e4b-p2fb4856": "gemma"}
-
-
 def with_gold(order: pl.DataFrame, labels: Sequence[Label], limit: int) -> pl.DataFrame:
     """Keep the ordered sentences that have WorldCover gold, the first ``limit``.
 
@@ -142,13 +138,9 @@ def label_wkb(
     wkbs: Sequence[bytes], raster_path: Path | str, workers: int = 1
 ) -> list[Label]:
     """Label polygons given as WKB, in order, split over ``workers`` processes."""
-    from concurrent.futures import ProcessPoolExecutor  # noqa: PLC0415
-
-    chunks = _chunks(wkbs, str(raster_path), workers)
-    if workers == 1:
-        return _flatten(map(_label_chunk, chunks))
-    with ProcessPoolExecutor(workers) as pool:
-        return _flatten(pool.map(_label_chunk, chunks))
+    path = str(raster_path)
+    chunks = [(list(wkbs[part]), path) for part in _parts(len(wkbs), workers)]
+    return _map_chunks(_label_chunk, chunks, workers)
 
 
 def label_points(
@@ -158,34 +150,39 @@ def label_points(
     workers: int = 1,
 ) -> list[int | None]:
     """Return the class under each WGS84 point, in order, over ``workers`` processes."""
+    path = str(raster_path)
+    chunks = [
+        (list(lons[part]), list(lats[part]), path)
+        for part in _parts(len(lons), workers)
+    ]
+    return _map_chunks(_point_chunk, chunks, workers)
+
+
+def _parts(count: int, workers: int) -> list[slice]:
+    """Split ``count`` items into one contiguous slice per worker, keeping order."""
+    size = max(1, -(-count // workers))
+    return [slice(start, start + size) for start in range(0, count, size)]
+
+
+def _map_chunks[C, T](
+    work: Callable[[C], list[T]], chunks: list[C], workers: int
+) -> list[T]:
+    """Run ``work`` on each chunk, in this process or over ``workers`` processes."""
     from concurrent.futures import ProcessPoolExecutor  # noqa: PLC0415
 
-    size = max(1, -(-len(lons) // workers))
-    chunks = [
-        (list(lons[i : i + size]), list(lats[i : i + size]), str(raster_path))
-        for i in range(0, len(lons), size)
-    ]
     if workers == 1:
-        return _flatten(map(_point_chunk, chunks))
+        return _flatten(map(work, chunks))
     with ProcessPoolExecutor(workers) as pool:
-        return _flatten(pool.map(_point_chunk, chunks))
+        return _flatten(pool.map(work, chunks))
+
+
+def _flatten[T](parts: Iterable[list[T]]) -> list[T]:
+    return [item for part in parts for item in part]
 
 
 def _point_chunk(chunk: tuple[list[float], list[float], str]) -> list[int | None]:
     lons, lats, path = chunk
     return point_codes(lons, lats, path, NODATA)
-
-
-def _flatten[T](parts: Iterable[list[T]]) -> list[T]:
-    return [label for part in parts for label in part]
-
-
-def _chunks(
-    wkbs: Sequence[bytes], path: str, workers: int
-) -> list[tuple[list[bytes], str]]:
-    """Split the polygons into one contiguous chunk per worker, keeping their order."""
-    size = max(1, -(-len(wkbs) // workers))
-    return [(list(wkbs[i : i + size]), path) for i in range(0, len(wkbs), size)]
 
 
 def _label_chunk(chunk: tuple[list[bytes], str]) -> list[Label]:

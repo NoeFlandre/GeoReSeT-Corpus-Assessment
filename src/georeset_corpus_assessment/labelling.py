@@ -1,14 +1,13 @@
-"""EUNIS ground truth from the wall-to-wall raster: polygons and points.
+"""Ground truth from a land-cover raster: class shares of polygons, codes of points.
 
 Ported from GeoReSeT-Corpus-Eval at commit 0f8d706 (scripts/label_polygons_shares.py,
-src/georeset_corpus_eval/raster.py, label_coordinates.py). The labelling works in the
-raster's CRS (EPSG:3035); callers project WGS84 geometries first with `to_raster_crs`.
-rasterio, shapely and pyproj load where used, so the GPU workers never import them.
+src/georeset_corpus_eval/raster.py, label_coordinates.py). Polygons are labelled in
+the raster's CRS; points are given in WGS84 and projected here. rasterio and shapely
+load where used, so the GPU workers never import them.
 """
 
 from __future__ import annotations
 
-import csv
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -34,29 +33,8 @@ class Label:
 
     codes: tuple[int, ...] = ()
     shares: tuple[float, ...] = ()
-    max_code: int | None = None
     method: str | None = None
     reason: str | None = None
-
-
-def load_legend(path: Path) -> dict[int, str]:
-    """Return the EUNIS legend: code to label, from the detailed legend CSV."""
-    with path.open(newline="", encoding="utf-8") as f:
-        return {int(row["Code"]): row["Label"] for row in csv.DictReader(f)}
-
-
-def to_raster_crs(geometries: Sequence[BaseGeometry]) -> list[BaseGeometry]:
-    """Project WGS84 shapely geometries to the raster's CRS."""
-    import shapely  # noqa: PLC0415
-    from pyproj import Transformer  # noqa: PLC0415
-
-    to_raster = Transformer.from_crs(WGS84, RASTER_CRS, always_xy=True).transform
-
-    def project(coords: np.ndarray) -> np.ndarray:
-        xs, ys = to_raster(coords[:, 0], coords[:, 1])
-        return np.column_stack([xs, ys])
-
-    return [shapely.transform(geometry, project) for geometry in geometries]
 
 
 def polygon_shares(
@@ -101,11 +79,9 @@ def _shares(inside: np.ndarray, nodata: int) -> Label:
         return Label(reason="all_nodata")
     values, counts = np.unique(valid, return_counts=True)
     shares = counts / counts.sum()
-    top = int(shares.argmax())
     return Label(
         codes=tuple(int(value) for value in values),
         shares=tuple(float(share) for share in shares),
-        max_code=int(values[top]),
         method="polygon",
     )
 
@@ -137,7 +113,7 @@ def centroid_label(point: Point, src: DatasetReader, nodata: int = NODATA) -> La
     code = int(src.read(1, window=((row, row + 1), (col, col + 1)))[0, 0])
     if code == nodata:
         return Label(reason="nodata")
-    return Label(codes=(code,), shares=(1.0,), max_code=code, method="centroid")
+    return Label(codes=(code,), shares=(1.0,), method="centroid")
 
 
 def label_polygon(
@@ -157,16 +133,6 @@ def label_polygon(
     if label.method is not None or label.reason == "all_nodata":
         return label
     return centroid_label(geometry.centroid, src, nodata)
-
-
-def label_polygons(
-    geometries: Sequence[BaseGeometry], raster_path: Path
-) -> list[Label]:
-    """Return the EUNIS label of each polygon, in the raster's CRS."""
-    import rasterio  # noqa: PLC0415
-
-    with rasterio.open(raster_path) as src:
-        return [label_polygon(geometry, src) for geometry in geometries]
 
 
 def point_codes(
