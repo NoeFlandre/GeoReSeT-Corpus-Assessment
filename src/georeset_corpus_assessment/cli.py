@@ -201,6 +201,7 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     worldcover_cmd.add_argument(
         "--round", choices=tuple(settings.LABELLING_ROUNDS), required=True
     )
+    worldcover_cmd.add_argument("--landuse", choices=("yes", "no"), default="yes")
     worldcover_cmd.set_defaults(handler=_prepare_worldcover)
 
     prepare_cmd = commands.add_parser("prepare", help="Build the order and legend")
@@ -320,9 +321,17 @@ def _kept_rows(
     return rows
 
 
+def worldcover_folder(landuse: str, labelling_round: str) -> str:
+    """Return the Hub folder of a WorldCover run: yes runs keep their old names."""
+    short = ROUND_SHORT[labelling_round]
+    return (
+        f"worldcover-{short}" if landuse == "yes" else f"worldcover-{landuse}-{short}"
+    )
+
+
 def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
     decisions = _read_source([settings.LABELLING_ROUNDS[args.round]], DECISION_COLUMNS)
-    landuse = landuse_ids(decisions, "yes")
+    landuse = landuse_ids(decisions, args.landuse)
     files = _source_files("data/")
     pool = pl.concat(
         [
@@ -350,10 +359,10 @@ def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
     )
     worldcover_legend().write_parquet(args.root / "legend.parquet")
     record = {
-        "landuse": "yes",
+        "landuse": args.landuse,
         "round": args.round,
         "task": "worldcover",
-        "folder": f"worldcover-{ROUND_SHORT[args.round]}",
+        "folder": worldcover_folder(args.landuse, args.round),
     }
     (args.root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
     sizes = f"pool {pool.height:,}, labelled {head.height:,}, order {order.height:,}"
