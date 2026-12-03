@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# OAR CPU job of the text quality audit, on one abaca node with node-local downloads.
+# Modes:
+#   test              pytest only, for the red and green steps of a change
+#   check             make check on a copy of the code (lint, types, tests at 100%, CRAP, docs)
+#   score <dataset>   score one stratified sample: corpus, captions-gemma or captions-lfm
+#   report            summary table and boxplots of every scores file in gr-quality/scores
+#   card              put the summary table and boxplots into the live root card, in one commit
+# Submit from a frontend, one job per mode, for example:
+#   oarsub -q abaca -p gpu_count=0 -l core=8,walltime=3:00:00 -n gr-quality-corpus \
+#     -O gr-quality/logs/%jobid%.out -E gr-quality/logs/%jobid%.err \
+#     "bash gr-quality/code/scripts/g5k/quality.sh score corpus"
+# The code is copied from ~/gr-quality/code, which only this workstream uses. The
+# commands run as modules from the code root, so tools/abaca.py is importable.
+set -euo pipefail
+MODE="${1:?usage: quality.sh test | check | score <dataset> | report}"
+CODE="$HOME/gr-quality/code"
+UV_VERSION=0.11.32
+W="/tmp/gr-quality-${OAR_JOB_ID:-local}"
+trap 'rm -rf "$W"' EXIT
+
+mkdir -p "$W/bin"
+curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
+  | env UV_INSTALL_DIR="$W/bin" UV_NO_MODIFY_PATH=1 sh -s -- -q
+export PATH="$W/bin:$PATH" UV_CACHE_DIR="$W/cache" UV_LINK_MODE=copy \
+  UV_PYTHON_PREFERENCE=only-system UV_PYTHON=3.13 UV_PROJECT_ENVIRONMENT="$W/venv"
+# fasttext-wheel 0.9.2 has no Python 3.13 wheel, and its sdist misses <cstdint> on GCC 13.
+export CXXFLAGS="-include cstdint"
+# Downloads stay on the node; the Hub token, when present, is read from the home folder.
+export HF_HOME="$W/hf" HF_XET_HIGH_PERFORMANCE=1
+if [ -f "$HOME/.hf_token" ]; then export HF_TOKEN="$(cat "$HOME/.hf_token")"; fi
+
+cp -r "$CODE" "$W/code"
+cd "$W/code"
+uv sync --frozen --extra quality --group dev -q
+
+case "$MODE" in
+  test)
+    uv run --no-sync pytest -q
+    ;;
+  check)
+    make check
+    echo "ALL CHECKS PASSED"
+    ;;
+  score)
+    DATASET="${2:?usage: quality.sh score corpus | captions-gemma | captions-lfm}"
+    mkdir -p "$HOME/gr-quality/scores"
+    uv run --no-sync python -m georeset_corpus_assessment.cli quality score \
+      --dataset "$DATASET" --out "$HOME/gr-quality/scores"
+    ;;
+  report)
+    mkdir -p "$HOME/gr-quality/report"
+    uv run --no-sync python -m georeset_corpus_assessment.cli quality report \
+      --scores "$HOME/gr-quality/scores" --out "$HOME/gr-quality/report"
+    ;;
+  card)
+    uv run --no-sync python -m georeset_corpus_assessment.cli quality card \
+      --report "$HOME/gr-quality/report"
+    ;;
+  *)
+    echo "unknown mode: $MODE" >&2
+    exit 2
+    ;;
+esac

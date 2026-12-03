@@ -12,6 +12,8 @@
 - ``finalize``: score the results and write the dataset card.
 - ``publish``: push the answers, metrics and card to the Hub in one commit.
 - ``publish-comparison``: push every pool and the root card, then tag the release.
+- ``quality score``: sample one dataset and score it with GlotLID (CPU job).
+- ``quality report``: summary table and boxplots of the scores (CPU job).
 """
 
 from __future__ import annotations
@@ -81,6 +83,12 @@ from georeset_corpus_assessment.publish import (
     folder_prefix,
     legacy_deletions,
     operations,
+)
+from georeset_corpus_assessment.quality_hub import (
+    DATASETS,
+    publish_quality_card,
+    report_scores,
+    score_dataset,
 )
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
@@ -258,7 +266,41 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
         "--tag", default="", help="Tag the published commit, for example v1.0"
     )
     comparison_cmd.set_defaults(handler=_publish_comparison)
+
+    _add_quality_commands(commands)
     return parser
+
+
+def _add_quality_commands(  # pragma: no cover
+    commands: argparse._SubParsersAction,
+) -> None:
+    quality_cmd = commands.add_parser("quality", help="Text quality audit")
+    quality_commands = quality_cmd.add_subparsers(required=True)
+    score_cmd = quality_commands.add_parser("score", help="Score one sample")
+    score_cmd.add_argument("--dataset", choices=DATASETS, required=True)
+    score_cmd.add_argument("--out", type=Path, required=True)
+    score_cmd.set_defaults(handler=_quality_score)
+    report_cmd = quality_commands.add_parser("report", help="Summary and boxplots")
+    report_cmd.add_argument("--scores", type=Path, required=True)
+    report_cmd.add_argument("--out", type=Path, required=True)
+    report_cmd.set_defaults(handler=_quality_report)
+    card_cmd = quality_commands.add_parser(
+        "card", help="Add the audit to the live root card, with its figures"
+    )
+    card_cmd.add_argument("--report", type=Path, required=True)
+    card_cmd.set_defaults(handler=_quality_card)
+
+
+def _quality_score(args: argparse.Namespace) -> None:  # pragma: no cover
+    score_dataset(args.dataset, args.out)
+
+
+def _quality_report(args: argparse.Namespace) -> None:  # pragma: no cover
+    report_scores(args.scores, args.out)
+
+
+def _quality_card(args: argparse.Namespace) -> None:  # pragma: no cover
+    publish_quality_card(args.report)
 
 
 def _source_files(
