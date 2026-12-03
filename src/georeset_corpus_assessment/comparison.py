@@ -27,6 +27,8 @@ from georeset_corpus_assessment.publish import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from georeset_corpus_assessment.card import KnnResults, PlaceResults
     from georeset_corpus_assessment.scoring import Summary
 
@@ -88,8 +90,12 @@ class Variant:
         return self.folder or variant_prefix(self.landuse, self.labelling_round)
 
 
-def render_comparison(pools: list[Variant]) -> str:
-    """Return the root README: every eval's scores, folders and maps."""
+def render_comparison(pools: list[Variant], pending: Sequence[str] = ()) -> str:
+    """Return the root README: every eval's scores, folders and maps.
+
+    ``pending`` lists the runs not published yet, one line each; none hides the
+    section.
+    """
     configs = "".join(configs_for(pool) for pool in pools)
     revision = settings.SOURCE_DATASET_REVISION[:7]
     body = f"""
@@ -100,7 +106,7 @@ How well does a language model name the land a text describes? Each text is a se
 ## Results
 
 {results_section(pools)}
-
+{knn_section(pools)}{pending_section(pending)}
 ## Folders
 
 {folders_table(pools)}
@@ -146,6 +152,66 @@ def results_section(pools: list[Variant]) -> str:
         for heading, members in groups
         if members
     )
+
+
+def knn_section(pools: list[Variant]) -> str:
+    """Return the nearest-neighbour scores of the pools that have them, or nothing.
+
+    Each row takes the k with the best per-sentence micro F1 at level 1.
+    """
+    rows = [
+        _knn_row(pool, pool.knn, pool.places)
+        for pool in pools
+        if pool.knn is not None and pool.places is not None
+    ]
+    if not rows:
+        return ""
+    table = markdown_table(
+        [
+            "Eval",
+            "Pool",
+            "k",
+            "Per sentence",
+            "Per place",
+            "Baseline, per sentence",
+        ],
+        rows,
+    )
+    return f"""
+## Nearest neighbours
+
+No language model: a test text takes the classes of its k most similar texts from other regions, by the corpus's own sentence embeddings. Per place pools every sentence about one polygon. Micro F1 at level 1; the details are in each folder's card.
+
+{table}
+"""
+
+
+def _knn_row(pool: Variant, knn: KnnResults, places: PlaceResults) -> list[str]:
+    sentences = knn.metrics.filter(pl.col("level") == 1)
+    best = sentences.sort(["micro_f1", "k"], descending=[True, False]).row(
+        0, named=True
+    )
+    per_place = places.metrics.filter(
+        (pl.col("level") == 1)
+        & (pl.col("bucket") == "all")
+        & (pl.col("k") == best["k"])
+    )
+    return [
+        _heading(pool),
+        _pool_name(pool),
+        str(best["k"]),
+        f"{best['micro_f1']:.3f}",
+        f"{per_place['micro_f1'][0]:.3f}",
+        f"{best['baseline_micro_f1']:.3f}",
+    ]
+
+
+def pending_section(pending: Sequence[str]) -> str:
+    """Return the runs still to come, one bullet each, or nothing."""
+    if not pending:
+        return ""
+    items = "\n".join(f"- {line}" for line in pending)
+    return f"\n## Pending\n\n{items}\n"
 
 
 def _members(pools: list[Variant], task: str, unit: str) -> list[Variant]:

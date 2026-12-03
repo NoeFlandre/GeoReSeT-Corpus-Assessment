@@ -139,3 +139,32 @@ def test_worldcover_and_photo_pools_get_their_own_sections(legend: Legend) -> No
     assert "- config_name: worldcover-lfm-predictions\n" in text
     assert "(photos-gemma/assets/worldmap.png)" in text
     assert text.count("default: true") == 1
+
+
+def test_knn_table_gives_the_best_k_per_sentence_and_per_place(legend: Legend) -> None:
+    no = replace(make_variant(legend, "no", 20), knn=None, places=None)
+    text = render_comparison([make_variant(legend, "yes", 10), no])
+    assert "## Nearest neighbours" in text
+    assert (
+        "| EUNIS habitats, corpus sentences | LFM2.5-2.6B, describes land use "
+        "| 1 | 0.100 | 0.110 | 0.300 |"
+    ) in text
+    assert "LFM2.5-2.6B, does not | 1 |" not in text
+
+
+def test_no_knn_section_when_no_pool_has_neighbours(legend: Legend) -> None:
+    yes = replace(make_variant(legend, "yes", 10), knn=None, places=None)
+    assert "## Nearest neighbours" not in render_comparison([yes])
+
+
+def test_pending_work_is_listed_after_the_results(legend: Legend) -> None:
+    text = render_comparison(
+        [make_variant(legend, "yes", 10)],
+        pending=["WorldCover on photo captions: running."],
+    )
+    assert "## Pending\n\n- WorldCover on photo captions: running.\n" in text
+    assert text.index("## Results") < text.index("## Pending")
+
+
+def test_no_pending_section_when_nothing_is_pending(legend: Legend) -> None:
+    assert "## Pending" not in render_comparison([make_variant(legend, "yes", 10)])

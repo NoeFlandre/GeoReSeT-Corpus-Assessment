@@ -112,7 +112,18 @@ def test_card_of_a_worldcover_run_is_the_worldcover_card(legend: Legend) -> None
     )
     text = _card(metrics, summarize(rows), inputs)
     assert "WorldCover, sentences labelled by Gemma 4 E4B-it" in text
+    assert "marked as describing land use by Gemma 4 E4B-it" in text
     assert "| 2 |" not in text
+
+
+def test_worldcover_card_of_a_no_pool_says_not_land_use(legend: Legend) -> None:
+    from georeset_corpus_assessment.publish import CardInputs, _card  # noqa: PLC0415
+
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(3,))
+    inputs = CardInputs(legend, [], 10, landuse="no", task="worldcover")
+    text = _card(metrics, summarize(rows), inputs)
+    assert "marked as not describing land use by LFM2.5-2.6B" in text
 
 
 def test_legacy_cleanup_keeps_worldcover_folders() -> None:

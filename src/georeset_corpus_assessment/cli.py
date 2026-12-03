@@ -252,6 +252,9 @@ def _build_parser() -> argparse.ArgumentParser:  # pragma: no cover
     )
     comparison_cmd.add_argument("--roots", type=Path, nargs="+", required=True)
     comparison_cmd.add_argument(
+        "--pending", nargs="*", default=[], help="Runs still to come, one line each"
+    )
+    comparison_cmd.add_argument(
         "--tag", default="", help="Tag the published commit, for example v1.0"
     )
     comparison_cmd.set_defaults(handler=_publish_comparison)
@@ -775,7 +778,7 @@ def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
             root / "final", _experiment_folders(root), prefix=variant.prefix
         )
     ]
-    readme = render_comparison(variants)
+    readme = render_comparison(variants, args.pending)
     existing = HfApi().list_repo_files(settings.RESULTS_DATASET, repo_type="dataset")
     commit = _commit(
         [*uploads, *comparison_operations(readme), *legacy_deletions(existing)],

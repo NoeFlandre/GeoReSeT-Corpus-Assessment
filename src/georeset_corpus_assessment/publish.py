@@ -83,7 +83,7 @@ class CardInputs:
 def _card(metrics: pl.DataFrame, summary: Summary, inputs: CardInputs) -> str:
     if inputs.task == "worldcover":
         return render_worldcover_card(
-            metrics, summary, inputs.pool, inputs.labelling_round
+            metrics, summary, inputs.pool, inputs.labelling_round, inputs.landuse
         )
     if inputs.unit == "photo":
         return render_photo_card(
