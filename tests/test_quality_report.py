@@ -4,15 +4,8 @@ import polars as pl
 import pytest
 
 from georeset_corpus_assessment.quality import METRICS
-from georeset_corpus_assessment.quality_report import (
-    boxplot,
-    render_figures,
-    summarise,
-    top_languages,
-    write_report,
-)
-
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+from georeset_corpus_assessment.quality_figures import FIGURES
+from georeset_corpus_assessment.quality_report import summarise, write_report
 
 
 def _scores() -> pl.DataFrame:
@@ -59,29 +52,11 @@ def test_summarise_has_one_row_per_group_and_metric() -> None:
     assert set(summary["metric"].to_list()) == set(METRICS)
 
 
-def test_top_languages_ranks_by_number_of_texts() -> None:
-    assert top_languages(_scores(), 1) == ["eng_Latn"]
-
-
-def test_boxplot_has_one_tick_per_dataset_and_source() -> None:
-    figure = boxplot(_scores(), "words", top_languages(_scores(), 2))
-    (axes,) = figure.axes
-    assert len(axes.get_xticks()) == 3
-
-
-def test_render_figures_writes_one_png_per_metric(tmp_path: Path) -> None:
-    paths = render_figures(_scores(), tmp_path, languages=2)
-    assert sorted(path.name for path in paths) == sorted(
-        f"boxplot-{metric}.png" for metric in METRICS
-    )
-    for path in paths:
-        assert path.read_bytes().startswith(PNG_SIGNATURE)
-
-
-def test_write_report_writes_the_summary_table_and_one_figure_per_metric(
+def test_write_report_writes_the_summary_table_and_the_four_figures(
     tmp_path: Path,
 ) -> None:
     paths = write_report(_scores(), tmp_path)
+
     summary = pl.read_csv(tmp_path / "summary.csv")
     assert set(summary["dimension"].to_list()) == {"source", "language"}
-    assert len(paths) == 1 + len(METRICS)
+    assert [path.name for path in paths] == ["summary.csv", *FIGURES]

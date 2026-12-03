@@ -6,8 +6,13 @@ import polars as pl
 import pytest
 
 from georeset_corpus_assessment.comparison import splice_quality
-from georeset_corpus_assessment.publish import legacy_deletions, quality_operations
+from georeset_corpus_assessment.publish import (
+    legacy_deletions,
+    quality_operations,
+    stale_quality_deletions,
+)
 from georeset_corpus_assessment.quality import METRICS
+from georeset_corpus_assessment.quality_figures import FIGURES
 from georeset_corpus_assessment.quality_report import quality_section
 
 SUMMARY_COLUMNS = [
@@ -64,8 +69,8 @@ def test_quality_section_links_the_summary_and_every_boxplot() -> None:
     section = quality_section(summary)
 
     assert "(quality/summary.csv)" in section
-    for metric in METRICS:
-        assert f"](quality/boxplot-{metric}.png)" in section
+    for name in FIGURES:
+        assert f"](quality/{name})" in section
 
 
 @pytest.mark.parametrize(
@@ -104,21 +109,32 @@ def test_quality_files_are_kept_when_the_root_card_is_republished() -> None:
     assert deletions == []
 
 
-def test_quality_operations_uploads_the_summary_and_boxplots_under_quality(
+def test_quality_operations_uploads_the_summary_and_figures_under_quality(
     tmp_path: Path,
 ) -> None:
-    for name in (
-        "summary.csv",
-        "boxplot-words.png",
-        "boxplot-mtld.png",
-        "scores.parquet",
-    ):
+    for name in ("summary.csv", *FIGURES, "scores.parquet"):
         (tmp_path / name).write_bytes(b"x")
 
     operations = quality_operations(tmp_path)
 
     assert [operation.path_in_repo for operation in operations] == [
         "quality/summary.csv",
-        "quality/boxplot-mtld.png",
+        *(f"quality/{name}" for name in FIGURES),
+    ]
+
+
+def test_stale_quality_files_are_deleted_and_current_ones_kept() -> None:
+    existing = [
+        "README.md",
         "quality/boxplot-words.png",
+        "quality/summary.csv",
+        "quality/corpus-length.png",
+    ]
+
+    deletions = stale_quality_deletions(
+        existing, keep=["quality/summary.csv", "quality/corpus-length.png"]
+    )
+
+    assert [deletion.path_in_repo for deletion in deletions] == [
+        "quality/boxplot-words.png"
     ]

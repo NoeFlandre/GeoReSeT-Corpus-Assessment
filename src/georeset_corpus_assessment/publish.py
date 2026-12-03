@@ -20,6 +20,7 @@ from georeset_corpus_assessment.card import (
     render_photo_card,
     render_worldcover_card,
 )
+from georeset_corpus_assessment.quality_figures import FIGURES
 from georeset_corpus_assessment.scoring import (
     PREFIXES,
     Summary,
@@ -200,10 +201,22 @@ def comparison_operations(readme: str) -> list[CommitOperationAdd]:
 
 
 def quality_operations(report: Path) -> list[CommitOperationAdd]:
-    """Return the text quality audit's summary and boxplots, under ``quality/``."""
-    files = [report / "summary.csv", *sorted(report.glob("boxplot-*.png"))]
+    """Return the text quality audit's summary and figures, under ``quality/``."""
+    files = [report / "summary.csv", *(report / name for name in FIGURES)]
     return [
         CommitOperationAdd(f"{QUALITY_FOLDER}{path.name}", str(path)) for path in files
+    ]
+
+
+def stale_quality_deletions(
+    existing: Iterable[str], keep: Iterable[str]
+) -> list[CommitOperationDelete]:
+    """Return deletions of the audit's files on the card that it no longer makes."""
+    current = set(keep)
+    return [
+        CommitOperationDelete(path)
+        for path in sorted(existing)
+        if path.startswith(QUALITY_FOLDER) and path not in current
     ]
 
 
