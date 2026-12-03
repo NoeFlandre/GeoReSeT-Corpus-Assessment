@@ -741,6 +741,21 @@
     "type": "Path"
    }
   },
+  "refresh-card": {
+   "handler": "_refresh_card",
+   "help": "Rebuild the root card from the published pools, one commit",
+   "pending": {
+    "choices": null,
+    "default": "[]",
+    "flags": [
+     "--pending"
+    ],
+    "help": "Runs still to come, one line each",
+    "nargs": "*",
+    "required": false,
+    "type": null
+   }
+  },
   "sample-shapes": {
    "handler": "_sample_shapes",
    "help": "Keep the polygons of the sample, for its map (CPU)",

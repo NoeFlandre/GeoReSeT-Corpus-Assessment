@@ -37,14 +37,14 @@ def make_run(
 @pytest.fixture
 def runs(legend: Legend) -> list[Variant]:
     return [
-        make_run(legend, "translated", "landuse-yes-translated-gemma"),
-        make_run(legend, "matched", "landuse-yes-matched-gemma"),
+        make_run(legend, "translated", "eunis/sentences/translated/gemma"),
+        make_run(legend, "matched", "eunis/sentences/matched/gemma"),
         make_run(legend, "original", ""),
     ]
 
 
 LANGUAGES = {
-    "landuse-yes-translated-gemma": pl.DataFrame(
+    "eunis/sentences/translated/gemma": pl.DataFrame(
         {
             "language": ["deu_Latn", "deu_Latn", "fra_Latn"],
             "level": [1, 2, 1],
@@ -74,16 +74,18 @@ def test_section_compares_translated_matched_and_english_runs(
 
 def test_language_table_marks_a_language_one_run_lacks(legend: Legend) -> None:
     lfm = make_run(
-        legend, "translated", "landuse-yes-translated-lfm", settings.DEFAULT_ROUND
+        legend, "translated", "eunis/sentences/translated/lfm", settings.DEFAULT_ROUND
     )
     matched = make_run(
-        legend, "matched", "landuse-yes-matched-lfm", settings.DEFAULT_ROUND
+        legend, "matched", "eunis/sentences/matched/lfm", settings.DEFAULT_ROUND
     )
-    gemma = make_run(legend, "translated", "landuse-yes-translated-gemma")
-    gemma_matched = make_run(legend, "matched", "landuse-yes-matched-gemma")
+    gemma = make_run(legend, "translated", "eunis/sentences/translated/gemma")
+    gemma_matched = make_run(legend, "matched", "eunis/sentences/matched/gemma")
     languages = {
         **LANGUAGES,
-        "landuse-yes-translated-lfm": LANGUAGES["landuse-yes-translated-gemma"].head(1),
+        "eunis/sentences/translated/lfm": LANGUAGES[
+            "eunis/sentences/translated/gemma"
+        ].head(1),
     }
     text = translation_section([lfm, matched, gemma, gemma_matched], languages)
     assert "| Language | LFM2.5-2.6B | Gemma 4 E4B-it |" in text
@@ -92,16 +94,19 @@ def test_language_table_marks_a_language_one_run_lacks(legend: Legend) -> None:
 
 
 def test_configs_name_each_file_after_its_folder(runs: list[Variant]) -> None:
-    files = {"landuse-yes-translated-gemma": ["languages.parquet"]}
-    text = configs(runs, files)
+    paths = {"eunis/sentences/translated/gemma/languages.parquet"}
+    text = configs(runs, paths)
     assert (
-        "- config_name: landuse-yes-translated-gemma-predictions\n"
-        "  data_files: landuse-yes-translated-gemma/predictions.parquet\n"
+        "- config_name: eunis-sentences-translated-gemma-predictions\n"
+        "  data_files: eunis/sentences/translated/gemma/predictions.parquet\n"
     ) in text
-    assert "landuse-yes-translated-gemma-languages\n" in text
+    assert (
+        "- config_name: eunis-sentences-translated-gemma-languages\n"
+        "  data_files: eunis/sentences/translated/gemma/languages.parquet\n"
+    ) in text
     assert "translated-gemma-languages-knn" not in text
-    assert "landuse-yes-matched-gemma-languages" not in text
-    assert "landuse-yes-gemma/" not in text
+    assert "matched-gemma-languages" not in text
+    assert "sentences/yes" not in text
 
 
 CARD = """---
@@ -110,8 +115,10 @@ configs:
 - config_name: a-predictions
   data_files: a/predictions.parquet
   default: true
-- config_name: landuse-yes-translated-gemma-old
-  data_files: landuse-yes-translated-gemma/old.parquet
+- config_name: eunis-sentences-yes-lfm-predictions
+  data_files: eunis/sentences/yes/lfm/predictions.parquet
+- config_name: eunis-sentences-translated-gemma-predictions
+  data_files: eunis/sentences/translated/gemma/old.parquet
 tags:
 - x
 ---
@@ -130,13 +137,14 @@ Maps.
 
 def test_splice_adds_the_section_and_configs_and_is_idempotent() -> None:
     lines = (
-        "- config_name: landuse-yes-translated-gemma-predictions\n"
-        "  data_files: landuse-yes-translated-gemma/predictions.parquet\n"
+        "- config_name: eunis-sentences-translated-gemma-predictions\n"
+        "  data_files: eunis/sentences/translated/gemma/predictions.parquet\n"
     )
     section = "## Translated sentences\n\nNew.\n\n"
     once = splice(CARD, section, lines)
-    assert "-old" not in once
-    assert "  default: true\n- config_name: landuse-yes-translated-gemma-pred" in once
+    assert "old.parquet" not in once
+    kept = "eunis/sentences/yes/lfm/predictions.parquet\n"
+    assert f"{kept}- config_name: eunis-sentences-translated" in once
     assert "tags:\n- x\n---\n" in once
     assert "Scores.\n\n## Translated sentences\n\nNew.\n\n## Maps\n" in once
     assert splice(once, section, lines) == once

@@ -27,14 +27,19 @@ on abaca too (`scripts/g5k/check.sh`).
    baseline. A parent class is positive when any of its children is positive.
    The record in `summary.json` names the model and its revision.
 5. **Publish** (`georeset-assess publish`): one Hub folder per pool, named after the
-   pool and the model that labelled it (`landuse-yes-lfm/`, `landuse-no-lfm/`,
-   `landuse-yes-gemma/`; photo and WorldCover runs name their own folder). Each
+   pool and the model that labelled it (`eunis/sentences/yes/lfm/`, `eunis/sentences/no/lfm/`,
+   `eunis/sentences/yes/gemma/`; photo and WorldCover runs name their own folder). Each
    folder has `predictions.parquet` (one row per sentence), `metrics.parquet`,
    `summary.json`, the maps, the experiments that ran and the card.
    `georeset-assess publish-comparison --roots <lfm-yes> <lfm-no> [<other-yes>] [--tag vX.Y]`
    adds the root README, the side-by-side comparison and its dataset configs (named
    `<folder>-<experiment>`), in the same commit, removes files of earlier layouts,
    and tags the commit when `--tag` is given.
+   `georeset-assess refresh-card [--pending "<run still to come>" ...]` rebuilds the
+   root card from the pools already on the Hub, reading only their small files
+   (summaries, metrics, nearest-neighbour scores). Sections and dataset configs that
+   other runs added, such as the text quality audit, are kept as they are. The
+   commit is refused if the card changed while it was being rebuilt.
 6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):
    every map of every folder is drawn by one function (`worldmap.plot`), in one
    design: a dark plate carrée frame with the 2:1 shape of the world, the title
@@ -202,10 +207,10 @@ are scored per source language too, for the eight most common languages
 
 | Folder | Sentences | Map |
 |---|---|---|
-| `landuse-yes-translated-{lfm,gemma}` | translated | EUNIS |
-| `landuse-yes-matched-{lfm,gemma}` | English, same cells | EUNIS |
-| `worldcover-translated-{lfm,gemma}` | translated | WorldCover |
-| `worldcover-matched-{lfm,gemma}` | English, same cells | WorldCover |
+| `eunis/sentences/translated/{lfm,gemma}` | translated | EUNIS |
+| `eunis/sentences/matched/{lfm,gemma}` | English, same cells | EUNIS |
+| `worldcover/sentences/translated/{lfm,gemma}` | translated | WorldCover |
+| `worldcover/sentences/matched/{lfm,gemma}` | English, same cells | WorldCover |
 
 Neighbour vectors come from the corpus: `embeddings_en/` (keyed by the SHA-256 of
 `text_en`) for translated sentences, `embeddings/` for English ones; the texts without
@@ -230,7 +235,8 @@ GR_ROOT=<root> POOL=<host>:<pool.parquet> bash <root>/code/scripts/g5k/knn.sh
 GR_ROOT=<root> bash <root>/code/scripts/g5k/run.sh finalize
 GR_ROOT=<root> bash <root>/code/scripts/g5k/run.sh publish
 georeset-assess card-translated --roots <roots> --snapshot <dir> \
-  --english landuse-yes-lfm landuse-yes-gemma worldcover-lfm worldcover-gemma
+  --english eunis/sentences/yes/lfm eunis/sentences/yes/gemma \
+  worldcover/sentences/yes/lfm worldcover/sentences/yes/gemma
 ```
 
 Workers are named after their run (`gr-w-<cluster>.<root>`), so the controllers of

@@ -16,7 +16,7 @@ def test_an_old_corpus_root_gets_the_defaults(tmp_path: Path) -> None:
     assert record.labelling_round == settings.DEFAULT_ROUND
     assert (record.task, record.unit, record.captioner) == ("eunis", "sentence", "")
     assert record.dataset_revision == settings.SOURCE_DATASET_REVISION
-    assert record.prefix == "landuse-no-lfm/"
+    assert record.prefix == "eunis/sentences/no/lfm/"
 
 
 def test_a_photo_root_names_its_folder_and_its_source(tmp_path: Path) -> None:
@@ -25,7 +25,7 @@ def test_a_photo_root_names_its_folder_and_its_source(tmp_path: Path) -> None:
         "unit": "photo",
         "captioner": "lfm",
         "task": "worldcover",
-        "folder": "worldcover-photos-lfm",
+        "folder": "worldcover/photos/lfm",
         "source_revision": "abc",
     }
     write_record(tmp_path, written)
@@ -36,13 +36,13 @@ def test_a_photo_root_names_its_folder_and_its_source(tmp_path: Path) -> None:
         "lfm",
         "worldcover",
     )
-    assert record.prefix == "worldcover-photos-lfm/"
+    assert record.prefix == "worldcover/photos/lfm/"
     assert record.dataset_revision == "abc"
 
 
 def test_the_labelling_round_names_the_landuse_folder(tmp_path: Path) -> None:
     write_record(tmp_path, {"landuse": "yes", "round": GEMMA})
-    assert RunRecord.read(tmp_path).prefix == "landuse-yes-gemma/"
+    assert RunRecord.read(tmp_path).prefix == "eunis/sentences/yes/gemma/"
 
 
 def test_unknown_keys_are_ignored(tmp_path: Path) -> None:
@@ -59,10 +59,10 @@ def test_a_translated_root_records_its_sentences_and_pool_size(
         "round": GEMMA,
         "task": "worldcover",
         "sentences": "translated",
-        "folder": "worldcover-translated-gemma",
+        "folder": "worldcover/sentences/translated/gemma",
     }
     write_record(tmp_path, written)
     record = RunRecord.read(tmp_path)
     assert (record.sentences, record.pool) == ("translated", 1234)
-    assert record.prefix == "worldcover-translated-gemma/"
+    assert record.prefix == "worldcover/sentences/translated/gemma/"
     assert RunRecord(landuse="yes").sentences == "original"

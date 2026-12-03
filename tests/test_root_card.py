@@ -1,0 +1,120 @@
+"""Refreshing the live root card from the folders already on the Hub."""
+
+import json
+from dataclasses import asdict
+from pathlib import Path
+
+from georeset_corpus_assessment.comparison import render_comparison
+from georeset_corpus_assessment.legend import Legend
+from georeset_corpus_assessment.root_card import hub_variant, refresh_card
+from georeset_corpus_assessment.scoring import score_prefixes, summarize
+from support import knn_results, make_results, place_results
+
+FOREIGN_SECTION = "## Translated sentences\n\nScores on translated text.\n\n"
+FOREIGN_CONFIG = (
+    "- config_name: worldcover-sentences-translated-lfm-metrics\n"
+    "  data_files: worldcover/sentences/translated/lfm/metrics.parquet\n"
+)
+
+
+def write_folder(folder: Path, legend: Legend, *, places: bool) -> None:
+    """Write one pool's folder as the Hub holds it: KNN, and per place if asked."""
+    rows = make_results(legend)
+    (folder / "knn").mkdir(parents=True)
+    score_prefixes(rows, legend, prefixes=(1, 3)).write_parquet(
+        folder / "metrics.parquet"
+    )
+    record = {
+        "landuse": "photos",
+        "labelling_round": "lfm25-dspark-p2fb4856",
+        "unit": "photo",
+        "captioner": "gemma",
+        "task": "worldcover",
+        "pool": 7,
+        "summary": asdict(summarize(rows)),
+    }
+    (folder / "summary.json").write_text(json.dumps(record), encoding="utf-8")
+    knn = knn_results()
+    knn.metrics.write_parquet(folder / "knn" / "metrics.parquet")
+    knn.regions.write_parquet(folder / "knn" / "regions.parquet")
+    if places:
+        (folder / "knn_places").mkdir()
+        place_results().metrics.write_parquet(folder / "knn_places" / "metrics.parquet")
+
+
+def test_a_hub_folder_reads_back_as_its_pool(tmp_path: Path, legend: Legend) -> None:
+    write_folder(tmp_path / "worldcover/photos/gemma", legend, places=False)
+
+    pool = hub_variant(tmp_path / "worldcover/photos/gemma", "worldcover/photos/gemma")
+
+    assert (pool.landuse, pool.task, pool.unit, pool.captioner, pool.pool) == (
+        "photos",
+        "worldcover",
+        "photo",
+        "gemma",
+        7,
+    )
+    assert pool.prefix == "worldcover/photos/gemma/"
+    assert pool.knn is not None
+    assert pool.places is None
+    assert not pool.polygon_map
+
+
+def test_a_hub_folder_with_places_and_a_polygon_map(
+    tmp_path: Path, legend: Legend
+) -> None:
+    folder = tmp_path / "eunis/sentences/yes/lfm"
+    write_folder(folder, legend, places=True)
+    (folder / "assets").mkdir()
+    (folder / "assets" / "polygons.png").write_bytes(b"png")
+
+    pool = hub_variant(folder)
+
+    assert pool.places is not None
+    assert pool.polygon_map
+
+
+def live_card(tmp_path: Path, legend: Legend) -> tuple[str, list]:
+    """Return a published card with a section and a config written by another run."""
+    write_folder(tmp_path / "pool", legend, places=True)
+    pools = [hub_variant(tmp_path / "pool")]
+    card = render_comparison(pools, ["old pending run"], [FOREIGN_SECTION])
+    card = card.replace("configs:\n", f"configs:\n{FOREIGN_CONFIG}", 1)
+    return card.replace("## Results", "## Results\n\nStale scores.\n", 1), pools
+
+
+def test_refresh_rewrites_its_own_sections_and_keeps_the_others(
+    tmp_path: Path, legend: Legend
+) -> None:
+    live, pools = live_card(tmp_path, legend)
+
+    card = refresh_card(live, pools, ["new pending run"])
+
+    assert "Stale scores." not in card
+    assert "old pending run" not in card
+    assert "new pending run" in card
+    assert card.count(FOREIGN_SECTION) == 1
+    assert card.index(FOREIGN_SECTION) < card.index("## Maps")
+
+
+def test_refresh_keeps_configs_written_by_other_runs(
+    tmp_path: Path, legend: Legend
+) -> None:
+    live, pools = live_card(tmp_path, legend)
+
+    card = refresh_card(live, pools, [])
+
+    front = card.split("\n---\n", 1)[0]
+    assert front.count(FOREIGN_CONFIG) == 1
+    assert front.count("config_name: ") == live.split("\n---\n", 1)[0].count(
+        "config_name: "
+    )
+
+
+def test_refresh_of_its_own_card_changes_nothing(
+    tmp_path: Path, legend: Legend
+) -> None:
+    live, pools = live_card(tmp_path, legend)
+    once = refresh_card(live, pools, ["run"])
+
+    assert refresh_card(once, pools, ["run"]) == once

@@ -165,7 +165,7 @@ import polars as pl
 from huggingface_hub import snapshot_download
 
 root = snapshot_download("{settings.RESULTS_DATASET}", repo_type="dataset", allow_patterns=["*/metrics.parquet", "*/summary.json"])
-metrics = pl.read_parquet(f"{{root}}/{_config_name(pools[0])}/metrics.parquet")
+metrics = pl.read_parquet(f"{{root}}/{pools[0].prefix}metrics.parquet")
 ```
 
 Rows are in sampling order, so the first 1,000 or 10,000 rows of a predictions file are a fair, evenly spread smaller sample. Their scores are in `metrics.parquet`.
@@ -557,8 +557,8 @@ def _default_flag(variant: Variant, experiment: str) -> str:
 
 
 def _config_name(variant: Variant) -> str:
-    """Return the config prefix: the pool's folder name."""
-    return variant.prefix.rstrip("/")
+    """Return the config prefix: the pool's folder path, with hyphens for the slashes."""
+    return variant.prefix.rstrip("/").replace("/", "-")
 
 
 def _heading(pool: Variant) -> str:

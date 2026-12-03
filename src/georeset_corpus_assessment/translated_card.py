@@ -21,7 +21,7 @@ from georeset_corpus_assessment.comparison import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from georeset_corpus_assessment.comparison import Variant
 
@@ -147,11 +147,11 @@ def _cell(scores: pl.DataFrame, language: str) -> str:
     )
 
 
-def configs(runs: Sequence[Variant], files: Mapping[str, Sequence[str]]) -> str:
+def configs(runs: Sequence[Variant], paths: Collection[str]) -> str:
     """Return the configs of the translated and matched runs.
 
-    ``files`` lists, per folder, its published paths, so the per-language configs
-    are given only where the file exists.
+    ``paths`` are the dataset's files, so the per-language configs are given only
+    where the file exists. Names are the folder path with hyphens, then the file.
     """
     lines = []
     for run in runs:
@@ -160,9 +160,10 @@ def configs(runs: Sequence[Variant], files: Mapping[str, Sequence[str]]) -> str:
         folder = run.prefix.rstrip("/")
         lines.append(configs_for(run))
         lines += [
-            f"- config_name: {folder}-{name}\n  data_files: {folder}/{path}\n"
+            f"- config_name: {folder.replace('/', '-')}-{name}\n"
+            f"  data_files: {folder}/{path}\n"
             for name, path in LANGUAGE_FILES
-            if path in files.get(folder, ())
+            if f"{folder}/{path}" in paths
         ]
     return "".join(lines)
 
@@ -171,14 +172,14 @@ def splice(readme: str, section: str, config_lines: str) -> str:
     """Return the live card with the section before its maps and the configs added.
 
     The configs go at the end of the card's config list, replacing earlier configs
-    of the same folders, so a second splice changes nothing.
+    of the same names, so a second splice changes nothing.
     """
-    folders = {_folder(entry) for entry in _entries(config_lines)}
+    names = {_name(entry) for entry in _entries(config_lines)}
     end = readme.index("\n---\n", 4) + len("\n---\n")
     front, body = readme[:end], readme[end:]
     start = front.index(CONFIGS) + len(CONFIGS)
     entries = _entries(front[start:])
-    kept = "".join(entry for entry in entries if _folder(entry) not in folders)
+    kept = "".join(entry for entry in entries if _name(entry) not in names)
     rest = front[start + len("".join(entries)) :]
     return front[:start] + kept + config_lines + rest + splice_section(body, section)
 
@@ -186,9 +187,9 @@ def splice(readme: str, section: str, config_lines: str) -> str:
 CONFIGS = "configs:\n"
 
 
-def _folder(entry: str) -> str:
-    """Return the folder of a config entry's data files."""
-    return entry.split("data_files: ", 1)[1].split("/", 1)[0]
+def _name(entry: str) -> str:
+    """Return the name of a config entry."""
+    return entry.removeprefix("- config_name: ").split("\n", 1)[0]
 
 
 def _entries(text: str) -> list[str]:

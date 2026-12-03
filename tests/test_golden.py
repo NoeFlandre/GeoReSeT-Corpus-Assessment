@@ -60,13 +60,17 @@ def test_root_card_is_unchanged(legend: Legend) -> None:
         make_variant(legend, "yes", 30, "gemma4-e4b-p2fb4856"),
         make_variant(legend, "no", 35, "gemma4-e4b-p2fb4856"),
         replace(
-            yes, knn=None, places=None, folder="worldcover-lfm/", task="worldcover"
+            yes,
+            knn=None,
+            places=None,
+            folder="worldcover/sentences/yes/lfm/",
+            task="worldcover",
         ),
         replace(
             yes,
             landuse="photos",
             places=None,
-            folder="photos-lfm/",
+            folder="eunis/photos/lfm/",
             unit="photo",
             captioner="lfm",
             polygon_map=True,

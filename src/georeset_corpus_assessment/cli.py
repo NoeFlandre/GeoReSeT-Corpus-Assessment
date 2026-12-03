@@ -14,6 +14,7 @@
 - ``finalize``: score the results and write the dataset card.
 - ``publish``: push the answers, metrics and card to the Hub in one commit.
 - ``publish-comparison``: push every pool and the root card, then tag the release.
+- ``refresh-card``: rebuild the root card from the pools already on the Hub.
 - ``card-translated``: splice the translated runs' section into the live root card.
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
 - ``quality report``: summary table and boxplots of the scores (CPU job).
@@ -97,14 +98,16 @@ from georeset_corpus_assessment.prepare import (
     select_part,
 )
 from georeset_corpus_assessment.publish import (
+    KNN_DIR,
+    PLACES_DIR,
     POLYGON_MAP,
     PREDICTIONS,
-    VARIANT_FOLDER,
     CardInputs,
     comparison_operations,
     finalize,
     legacy_deletions,
     operations,
+    photo_folder,
     redraw_operations,
     sentences_folder,
     worldcover_folder,
@@ -116,6 +119,7 @@ from georeset_corpus_assessment.quality_hub import (
     score_dataset,
 )
 from georeset_corpus_assessment.record import RECORD_FILE, RunRecord, write_record
+from georeset_corpus_assessment.root_card import hub_variant, publish_root_card
 from georeset_corpus_assessment.sampling import matched_order, round_robin
 from georeset_corpus_assessment.scoring import Summary, top_languages
 from georeset_corpus_assessment.search import GpuNearest
@@ -141,9 +145,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 CYCLE_SECONDS = 60
-KNN_DIR = "knn"
 SHAPES_FILE = "shapes.parquet"
-PLACES_DIR = "knn_places"
 POOL_COLUMNS = ["id", "text", "cell", "polygon_id", "gold_codes"]
 STOP_BEFORE_END_MINUTES = 20
 IDLE_MINUTES = 10
@@ -325,6 +327,16 @@ def _add_publish_commands(commands: argparse._SubParsersAction) -> None:
     )
     comparison.add_argument(
         "--tag", default="", help="Tag the published commit, for example v1.0"
+    )
+    refresh = _command(
+        commands,
+        "refresh-card",
+        "Rebuild the root card from the published pools, one commit",
+        _refresh_card,
+        root=False,
+    )
+    refresh.add_argument(
+        "--pending", nargs="*", default=[], help="Runs still to come, one line each"
     )
 
     translated = _command(
@@ -673,10 +685,9 @@ def _photo_root(args: argparse.Namespace) -> None:  # pragma: no cover
     pl.read_parquet(args.prepared / "pool.parquet").write_parquet(
         args.root / "pool.parquet"
     )
-    folder = f"photos-{args.captioner}"
+    folder = photo_folder(args.captioner, args.task)
     if args.task == "worldcover":
         worldcover_legend().write_parquet(args.root / "legend.parquet")
-        folder = f"worldcover-{folder}"
     else:
         shutil.copyfile(args.legend, args.root / "legend.parquet")
     record = {
@@ -959,27 +970,20 @@ def _knn_and_places(
 
 
 def _variant(root: Path) -> Variant:  # pragma: no cover
+    record = json.loads((root / "final" / "summary.json").read_text(encoding="utf-8"))
     run = RunRecord.read(root)
-    # A pool in a land-use folder has no folder of its own on the root card.
-    return _variant_at(root / "final", root, run.prefix if run.folder else "")
-
-
-def _variant_at(
-    final: Path, experiments: Path, folder: str
-) -> Variant:  # pragma: no cover
-    """Read a run's card inputs: scores in ``final``, ``knn/`` in ``experiments``."""
-    record = json.loads((final / "summary.json").read_text(encoding="utf-8"))
-    knn, places = _knn_and_places(experiments)
+    knn, places = _knn_and_places(root)
     return Variant(
         landuse=record["landuse"],
-        metrics=pl.read_parquet(final / "metrics.parquet"),
+        metrics=pl.read_parquet(root / "final" / "metrics.parquet"),
         summary=Summary(**record["summary"]),
         pool=record["pool"],
         knn=knn,
         places=places,
-        polygon_map=(final / POLYGON_MAP).exists(),
+        polygon_map=(root / "final" / POLYGON_MAP).exists(),
         labelling_round=record.get("labelling_round", settings.DEFAULT_ROUND),
-        folder=folder,
+        # A pool in a land-use folder has no folder of its own on the root card.
+        folder=run.prefix if run.folder else "",
         task=record.get("task", "eunis"),
         unit=record.get("unit", "sentence"),
         captioner=record.get("captioner", ""),
@@ -1022,7 +1026,6 @@ def _published_runs(
     names = (
         "summary.json",
         "metrics.parquet",
-        "*/summary.json",
         "*/metrics.parquet",
         "knn/regions.parquet",
     )
@@ -1032,32 +1035,23 @@ def _published_runs(
         allow_patterns=[f"{folder}/{name}" for folder in folders for name in names],
         local_dir=snapshot,
     )
-    return [
-        _variant_at(snapshot / folder, snapshot / folder, _card_folder(folder))
-        for folder in folders
-    ]
-
-
-def _card_folder(folder: str) -> str:  # pragma: no cover
-    """Return a published folder as a Variant names it: land-use pools use none."""
-    return "" if folder.startswith(VARIANT_FOLDER) else f"{folder}/"
+    return [hub_variant(snapshot / folder, folder) for folder in folders]
 
 
 def _splice_card(section: str, runs: list[Variant]) -> bool:  # pragma: no cover
     """Commit the spliced card on the current head; False when the card moved."""
     api = HfApi(token=_token())
     head = api.repo_info(settings.RESULTS_DATASET, repo_type="dataset").sha
-    by_folder: dict[str, list[str]] = {}
-    for path in api.list_repo_files(
-        settings.RESULTS_DATASET, repo_type="dataset", revision=head
-    ):
-        folder, _, rest = path.partition("/")
-        by_folder.setdefault(folder, []).append(rest)
+    paths = set(
+        api.list_repo_files(
+            settings.RESULTS_DATASET, repo_type="dataset", revision=head
+        )
+    )
     readme = hf_hub_download(
         settings.RESULTS_DATASET, "README.md", repo_type="dataset", revision=head
     )
     card = splice(
-        Path(readme).read_text(encoding="utf-8"), section, configs(runs, by_folder)
+        Path(readme).read_text(encoding="utf-8"), section, configs(runs, paths)
     )
     try:
         api.create_commit(
@@ -1106,6 +1100,10 @@ def _redraw_maps(args: argparse.Namespace) -> None:  # pragma: no cover
     uploads = redraw_operations(args.snapshot, load_land(), shapes)
     print(f"maps {len(uploads)}")  # noqa: T201
     _commit(uploads, "Redraw every map in one design, unwrapping the antimeridian")
+
+
+def _refresh_card(args: argparse.Namespace) -> None:  # pragma: no cover
+    print(publish_root_card(args.pending))  # noqa: T201
 
 
 def _publish_comparison(args: argparse.Namespace) -> None:  # pragma: no cover
