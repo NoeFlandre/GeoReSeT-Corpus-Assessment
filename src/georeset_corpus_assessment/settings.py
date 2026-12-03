@@ -16,6 +16,11 @@ LABELLER_NAMES = {
     "lfm25-dspark-p2fb4856": "LFM2.5-2.6B",
     "gemma4-e4b-p2fb4856": "Gemma 4 E4B-it",
 }
+# How each labelling round names the Hub folders of its pools.
+ROUND_FOLDERS = {
+    "lfm25-dspark-p2fb4856": "lfm",
+    "gemma4-e4b-p2fb4856": "gemma",
+}
 # The round behind the published `landuse-yes-lfm/` and `landuse-no-lfm/` pools.
 DEFAULT_ROUND = "lfm25-dspark-p2fb4856"
 # The pool is either the sentences labelled land use (`yes`) or the others (`no`).

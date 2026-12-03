@@ -2,7 +2,7 @@
 
 from georeset_corpus_assessment.card import render_photo_card, takeaway
 from georeset_corpus_assessment.legend import Legend
-from georeset_corpus_assessment.publish import folder_prefix, legacy_deletions
+from georeset_corpus_assessment.publish import legacy_deletions
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
 from support import make_results
 
@@ -38,14 +38,6 @@ def test_takeaway_speaks_of_the_unit(legend: Legend) -> None:
     summary = summarize(rows)
     assert "per photo" in takeaway(metrics, summary, "photo")
     assert "per sentence" in takeaway(metrics, summary)
-
-
-def test_folder_prefix_uses_the_photo_folder_or_the_landuse_folder() -> None:
-    assert folder_prefix({"folder": "photos-lfm"}) == "photos-lfm/"
-    assert folder_prefix({"landuse": "yes"}) == "landuse-yes-lfm/"
-    assert folder_prefix({"landuse": "yes", "round": "gemma4-e4b-p2fb4856"}) == (
-        "landuse-yes-gemma/"
-    )
 
 
 def test_legacy_cleanup_keeps_the_photo_and_landuse_folders() -> None:

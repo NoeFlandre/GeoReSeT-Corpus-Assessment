@@ -118,10 +118,6 @@ def label_polygons(
         return [label_polygon(g, src, NODATA, MAX_PIXELS) for g in geometries]
 
 
-# How each labelling round names its WorldCover folder.
-ROUND_SHORT = {"lfm25-dspark-p2fb4856": "lfm", "gemma4-e4b-p2fb4856": "gemma"}
-
-
 def with_gold(order: pl.DataFrame, labels: Sequence[Label], limit: int) -> pl.DataFrame:
     """Keep the ordered sentences that have WorldCover gold, the first ``limit``.
 

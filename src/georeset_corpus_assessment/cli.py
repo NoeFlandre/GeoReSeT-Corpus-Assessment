@@ -80,10 +80,10 @@ from georeset_corpus_assessment.publish import (
     CardInputs,
     comparison_operations,
     finalize,
-    folder_prefix,
     legacy_deletions,
     operations,
     redraw_operations,
+    worldcover_folder,
 )
 from georeset_corpus_assessment.quality_hub import (
     DATASETS,
@@ -91,12 +91,12 @@ from georeset_corpus_assessment.quality_hub import (
     report_scores,
     score_dataset,
 )
+from georeset_corpus_assessment.record import RunRecord, write_record
 from georeset_corpus_assessment.sampling import round_robin
 from georeset_corpus_assessment.scoring import Summary
 from georeset_corpus_assessment.search import GpuNearest
 from georeset_corpus_assessment.worker import Limits, WorkerJob, claim_count, work
 from georeset_corpus_assessment.worldcover import (
-    ROUND_SHORT,
     label_points,
     label_wkb,
     tile_corner,
@@ -380,14 +380,6 @@ def _kept_rows(
     return rows
 
 
-def worldcover_folder(landuse: str, labelling_round: str) -> str:
-    """Return the Hub folder of a WorldCover run: yes runs keep their old names."""
-    short = ROUND_SHORT[labelling_round]
-    return (
-        f"worldcover-{short}" if landuse == "yes" else f"worldcover-{landuse}-{short}"
-    )
-
-
 def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
     decisions = _read_source([settings.LABELLING_ROUNDS[args.round]], DECISION_COLUMNS)
     landuse = landuse_ids(decisions, args.landuse)
@@ -423,7 +415,7 @@ def _prepare_worldcover(args: argparse.Namespace) -> None:  # pragma: no cover
         "task": "worldcover",
         "folder": worldcover_folder(args.landuse, args.round),
     }
-    (args.root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
+    write_record(args.root, record)
     sizes = f"pool {pool.height:,}, labelled {head.height:,}, order {order.height:,}"
     print(sizes)  # noqa: T201
 
@@ -448,9 +440,7 @@ def _prepare(args: argparse.Namespace) -> None:  # pragma: no cover
     args.root.mkdir(parents=True, exist_ok=True)
     order.write_parquet(args.root / "order.parquet")
     pool.select(POOL_COLUMNS).write_parquet(args.root / "pool.parquet")
-    (args.root / "variant.json").write_text(
-        json.dumps({"landuse": args.landuse, "round": args.round}), encoding="utf-8"
-    )
+    write_record(args.root, {"landuse": args.landuse, "round": args.round})
     legend_csv = args.root / "eunis_legend_detailed.csv"
     urllib.request.urlretrieve(settings.LEGEND_URL, legend_csv)  # noqa: S310
     legend_table_from_csv(legend_csv).write_parquet(args.root / "legend.parquet")
@@ -529,13 +519,14 @@ def _photo_root(args: argparse.Namespace) -> None:  # pragma: no cover
         "folder": folder,
         "source_revision": args.revision,
     }
-    (args.root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
+    write_record(args.root, record)
 
 
 def _work(args: argparse.Namespace) -> None:  # pragma: no cover
     from georeset_corpus_assessment.engine import VllmEngine  # noqa: PLC0415
 
     started = time.monotonic()
+    record = RunRecord.read(args.root)
     engine = VllmEngine(args.model_dir, args.memory_mib)
     job = WorkerJob(
         order=pl.read_parquet(args.root / "order.parquet"),
@@ -546,11 +537,11 @@ def _work(args: argparse.Namespace) -> None:  # pragma: no cover
         config=RunConfig(
             model_id=settings.MODEL_ID,
             model_revision=settings.MODEL_REVISION,
-            dataset_revision=_source_revision(args.root),
+            dataset_revision=record.dataset_revision,
             seed=settings.SEED,
             engine=settings.ENGINE,
             gpu=args.gpu,
-            task=_record(args.root).get("task", "eunis"),
+            task=record.task,
         ),
         item_size=settings.ITEM_SIZE,
     )
@@ -609,7 +600,7 @@ def _write_atomic(path: Path, text: str) -> None:  # pragma: no cover
 
 def _knn_vectors(args: argparse.Namespace) -> None:  # pragma: no cover
     pool = pl.read_parquet(args.root / "pool.parquet", columns=["id", "text"])
-    decisions = settings.LABELLING_ROUNDS[_round(args.root)]
+    decisions = settings.LABELLING_ROUNDS[RunRecord.read(args.root).labelling_round]
     keys = _read_source([decisions], ["id", "text_sha256"]).filter(
         pl.col("id").is_in(pool["id"].implode())
     )
@@ -713,7 +704,7 @@ def _knn_places(args: argparse.Namespace) -> None:  # pragma: no cover
 
 def _fetch(args: argparse.Namespace) -> None:  # pragma: no cover
     # The published answers become the one result item that finalize reads.
-    path = f"{folder_prefix(_record(args.root))}{PREDICTIONS}"
+    path = f"{RunRecord.read(args.root).prefix}{PREDICTIONS}"
     snapshot_download(
         settings.RESULTS_DATASET,
         repo_type="dataset",
@@ -730,18 +721,19 @@ def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
     legend = load_legend(pl.read_parquet(args.root / "legend.parquet"))
     pool = pl.scan_parquet(args.root / "pool.parquet").select(pl.len()).collect().item()
     knn, places = _knn_and_places(args.root)
+    record = RunRecord.read(args.root)
     inputs = CardInputs(
         legend,
         load_land(),
         pool,
-        landuse=_landuse(args.root),
+        landuse=record.landuse,
         knn=knn,
         places=places,
-        labelling_round=_round(args.root),
-        unit=_record(args.root).get("unit", "sentence"),
-        captioner=_record(args.root).get("captioner", ""),
-        source_revision=_record(args.root).get("source_revision", ""),
-        task=_record(args.root).get("task", "eunis"),
+        labelling_round=record.labelling_round,
+        unit=record.unit,
+        captioner=record.captioner,
+        source_revision=record.source_revision,
+        task=record.task,
         shapes=_shapes(args.root),
     )
     metrics = finalize(args.root / "results", args.root / "final", inputs)
@@ -760,32 +752,9 @@ def _knn_and_places(
     )
 
 
-def _variant_record(root: Path) -> dict:  # pragma: no cover
-    return json.loads((root / "variant.json").read_text(encoding="utf-8"))
-
-
-def _record(root: Path) -> dict:  # pragma: no cover
-    return _variant_record(root)
-
-
-def _source_revision(root: Path) -> str:  # pragma: no cover
-    # A photo run records its own source; a corpus run the pinned corpus revision.
-    return (
-        _variant_record(root).get("source_revision") or settings.SOURCE_DATASET_REVISION
-    )
-
-
-def _landuse(root: Path) -> str:  # pragma: no cover
-    return _variant_record(root)["landuse"]
-
-
-def _round(root: Path) -> str:  # pragma: no cover
-    # Roots made before the rounds were recorded are from the default round.
-    return _variant_record(root).get("round", settings.DEFAULT_ROUND)
-
-
 def _variant(root: Path) -> Variant:  # pragma: no cover
     record = json.loads((root / "final" / "summary.json").read_text(encoding="utf-8"))
+    run = RunRecord.read(root)
     knn, places = _knn_and_places(root)
     return Variant(
         landuse=record["landuse"],
@@ -796,7 +765,8 @@ def _variant(root: Path) -> Variant:  # pragma: no cover
         places=places,
         polygon_map=(root / "final" / POLYGON_MAP).exists(),
         labelling_round=record.get("labelling_round", settings.DEFAULT_ROUND),
-        folder=folder_prefix(_record(root)) if "folder" in _record(root) else "",
+        # A pool in a land-use folder has no folder of its own on the root card.
+        folder=run.prefix if run.folder else "",
         task=record.get("task", "eunis"),
         unit=record.get("unit", "sentence"),
         captioner=record.get("captioner", ""),
@@ -813,14 +783,13 @@ def _read[T](
 
 
 def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
-    landuse, labelling_round = _landuse(args.root), _round(args.root)
+    record = RunRecord.read(args.root)
     _commit(
         operations(
-            args.root / "final",
-            _experiment_folders(args.root),
-            prefix=folder_prefix(_record(args.root)),
+            args.root / "final", _experiment_folders(args.root), prefix=record.prefix
         ),
-        f"Publish the land use = {landuse} pool labelled by {labelling_round}",
+        f"Publish the land use = {record.landuse} pool labelled by "
+        f"{record.labelling_round}",
     )
 
 

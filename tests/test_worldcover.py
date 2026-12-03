@@ -140,7 +140,7 @@ def test_label_points_reads_the_class_under_each_point(tmp_path: Path) -> None:
 
 
 def test_worldcover_folder_names_the_no_pool_apart() -> None:
-    from georeset_corpus_assessment.cli import worldcover_folder  # noqa: PLC0415
+    from georeset_corpus_assessment.publish import worldcover_folder  # noqa: PLC0415
 
     assert worldcover_folder("yes", "gemma4-e4b-p2fb4856") == "worldcover-gemma"
     assert worldcover_folder("no", "lfm25-dspark-p2fb4856") == "worldcover-no-lfm"
