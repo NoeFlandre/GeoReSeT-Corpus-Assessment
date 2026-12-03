@@ -52,12 +52,10 @@ def _corpus_parts(root: Path) -> Iterator[pl.DataFrame]:  # pragma: no cover
         )
 
 
-def _caption_parts(
-    root: Path, captioner: str
-) -> Iterator[pl.DataFrame]:  # pragma: no cover
+def _caption_parts(root: Path, captioner: str) -> Iterator[pl.DataFrame]:
     """Yield the captions of each shard, as texts in English, sourced by platform."""
     folder = CAPTIONERS[captioner][1]
-    for path in sorted((root / "captions" / folder).glob("*.parquet")):
+    for path in sorted((root / "captions" / folder).rglob("*.parquet")):
         yield (
             pl.read_parquet(path, columns=["platform", "photo_id", "caption"])
             .filter(
