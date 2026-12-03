@@ -1,7 +1,8 @@
-"""The root card of the assessment dataset: a short guide, the scores, the folders.
+"""The root card of the assessment dataset: what it is, how each eval works, results.
 
-Every published pool has a section: EUNIS and WorldCover, on corpus sentences and on
-photo captions. Each pool shows its scores, its folder and its maps.
+Every published pool has a place: EUNIS and WorldCover, on corpus sentences and on
+photo captions. The card reads like a dataset paper in short: a summary, how to load
+the data, the method, the results, the limitations and how to cite it.
 """
 
 from __future__ import annotations
@@ -15,16 +16,21 @@ from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.card import (
     LEGEND_RECORD,
     WORLDCOVER_RECORD,
+    columns_table,
     front_matter,
     markdown_table,
 )
+from georeset_corpus_assessment.embedding import MODEL_ID as EMBEDDING_MODEL
+from georeset_corpus_assessment.knn import KS, SPLIT_RESOLUTION, TEST_SHARE, VOTE_SHARE
 from georeset_corpus_assessment.photos import CAPTIONERS
+from georeset_corpus_assessment.prompt import PROMPT_VERSION, WORLDCOVER_VERSION
 from georeset_corpus_assessment.publish import (
     KNN_MAP,
     MAP,
     POLYGON_MAP,
     variant_prefix,
 )
+from georeset_corpus_assessment.worldcover import CLASSES as WORLDCOVER_CLASSES
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -61,6 +67,19 @@ _WORLDCOVER_CELLS = (
     ("Macro F1", "macro_f1", 1),
     ("Baseline, micro F1", "baseline_micro_f1", 1),
 )
+_CONTENTS = (
+    "What is it?",
+    "At a glance",
+    "What is being released",
+    "How to use it",
+    "How the evaluation works",
+    "Results",
+    "Maps",
+    "Data fields",
+    "Limitations",
+    "Licence",
+    "Citation",
+)
 
 
 @dataclass(frozen=True)
@@ -90,45 +109,55 @@ class Variant:
         return self.folder or variant_prefix(self.landuse, self.labelling_round)
 
 
-def render_comparison(pools: list[Variant], pending: Sequence[str] = ()) -> str:
-    """Return the root README: every eval's scores, folders and maps.
+def render_comparison(
+    pools: list[Variant], pending: Sequence[str] = (), extras: Sequence[str] = ()
+) -> str:
+    """Return the root README: the story, the method, every eval's scores and maps.
 
     ``pending`` lists the runs not published yet, one line each; none hides the
-    section.
+    section. ``extras`` are whole ``## `` sections written by other runs, such as the
+    text quality audit, kept after the results.
     """
     configs = "".join(configs_for(pool) for pool in pools)
-    revision = settings.SOURCE_DATASET_REVISION[:7]
+    texts = sum(pool.summary.sentences for pool in pools)
+    added = "".join(f"\n{section.strip()}\n" for section in extras)
     body = f"""
 # GeoReSeT Corpus Assessment
 
-How well does a language model name the land a text describes? Each text is a sentence from the [GeoReSeT corpus](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) or a caption of a geotagged photo from [{settings.PHOTO_DATASET}](https://huggingface.co/datasets/{settings.PHOTO_DATASET}). The model reads the text and names the classes it thinks the place has. Its answer is scored against a map: the [EUNIS habitat map]({LEGEND_RECORD}) for Europe, or [ESA WorldCover 2021]({WORLDCOVER_RECORD}) for the whole world.
+> Can a language model tell what the land looks like from one sentence, or one photo caption, about a place? {texts:,} graded answers from {len(pools)} runs, scored against two land-cover maps.
 
-## Results
+## Table of contents
 
-{results_section(pools)}
-{knn_section(pools)}{pending_section(pending)}
-## Folders
+{_table_of_contents()}
+
+## What is it?
+
+[GeoReSeT](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) collects texts tied to places on Earth: sentences from OpenStreetMap and the web, each linked to the polygon it describes, and captions written by vision models for [geotagged photos](https://huggingface.co/datasets/{settings.PHOTO_DATASET}). This dataset measures how much those texts say about the land around the place.
+
+A fixed language model, [`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}), reads one text and names the land classes it thinks the place has. Its answer is scored against a map that nobody wrote for this purpose:
+
+- the [EUNIS habitat map]({LEGEND_RECORD}) for Europe, a three-level tree of habitats;
+- [ESA WorldCover 2021]({WORLDCOVER_RECORD}) for the whole world, {len(WORLDCOVER_CLASSES)} land-cover classes at 10 m.
+
+A second method needs no language model at all: each text takes the classes of its nearest neighbours in embedding space, from other parts of the world.
+
+The texts come in pools. Corpus sentences are split by a labelling model into those that describe land use (`yes`) and those that do not (`no`), so the evals also show whether that label picks the informative sentences. Photo captions come from two captioning models on the same photos.
+
+## At a glance
+
+Micro F1 at level 1 of the best pool of each eval, against a baseline that always answers the most common true class. F1 goes from 0 to 1; higher is better.
+
+{glance_table(pools)}
+
+## What is being released
+
+One folder per run. Each holds the model's answer for every text (`predictions.parquet`), the scores (`metrics.parquet`), the run's record (`summary.json`), its maps (`assets/`) and its own card with the full detail. Runs with nearest neighbours add `knn/` (per text) and `knn_places/` (per place).
 
 {folders_table(pools)}
 
-Each folder has the model's answer for each text, the scores, its maps and its own card.
+## How to use it
 
-## Maps
-
-Where each sample was drawn from: the texts per H3 cell, the places (polygons) the sentences are about, and, for the nearest-neighbour experiments, the neighbour and test regions.
-
-{maps_section(pools)}
-
-## Method
-
-- **Source:** [`{settings.SOURCE_DATASET}`](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) at revision `{revision}`, and the photo captions of [`{settings.PHOTO_DATASET}`](https://huggingface.co/datasets/{settings.PHOTO_DATASET}).
-- **Pools:** sentences that a labelling model marked as describing land use (`yes`) or not (`no`), or photos captioned by a vision model.
-- **Sample:** {settings.LIMIT:,} texts per pool, spread over the map by H3 cell, with seed {settings.SEED}.
-- **Truth, EUNIS:** the habitat classes that cover at least 10% of the place's polygon, or the class of the pixel under a photo.
-- **Truth, WorldCover:** the same rules on the WorldCover map, worldwide.
-- **Model:** [`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}) at revision `{settings.MODEL_REVISION[:7]}`, bfloat16.
-
-## Use
+Every file is a dataset config named after its folder and file: `<folder>-predictions`, `<folder>-metrics`, and for nearest neighbours `<folder>-knn-predictions`, `<folder>-knn-neighbours`, `<folder>-knn-metrics`, `<folder>-places-predictions` and `<folder>-places-metrics`.
 
 ```python
 from datasets import load_dataset
@@ -136,12 +165,139 @@ from datasets import load_dataset
 answers = load_dataset("{settings.RESULTS_DATASET}", "{_config_name(pools[0])}-predictions", split="train")
 ```
 
-## Notes
+To read many files, download the repository once and read it locally:
 
-- The truth comes from a modelled map, not from the text.
-- Sentences come from OpenStreetMap and public web pages. Their licences are in the [corpus card](https://huggingface.co/datasets/{settings.SOURCE_DATASET}).
+```python
+import polars as pl
+from huggingface_hub import snapshot_download
+
+root = snapshot_download("{settings.RESULTS_DATASET}", repo_type="dataset", allow_patterns=["*/metrics.parquet", "*/summary.json"])
+metrics = pl.read_parquet(f"{{root}}/{_config_name(pools[0])}/metrics.parquet")
+```
+
+Rows are in sampling order, so the first 1,000 or 10,000 rows of a predictions file are a fair, evenly spread smaller sample. Their scores are in `metrics.parquet`.
+
+## How the evaluation works
+
+### The two maps
+
+- **EUNIS habitats (Europe).** The [EUNIS habitat map]({LEGEND_RECORD}) gives each pixel a habitat from a three-level tree: level 1 has broad groups such as forest or grassland, level 3 has detailed habitats. Answers use the most detailed classes and are scored at all three levels: at level 1, a detailed class counts as its broad group.
+- **ESA WorldCover 2021 (world).** [WorldCover]({WORLDCOVER_RECORD}) has {len(WORLDCOVER_CLASSES)} classes at 10 m: {_worldcover_names()}. One level, no tree.
+
+### The texts
+
+- **Corpus sentences.** From [`{settings.SOURCE_DATASET}`](https://huggingface.co/datasets/{settings.SOURCE_DATASET}) at revision `{settings.SOURCE_DATASET_REVISION[:7]}`: English sentences linked to exactly one OpenStreetMap polygon that has a class on the map. A labelling model ({_labellers()}) marked each sentence as describing land use or not; the two answers make the `yes` and `no` pools.
+- **Photo captions.** From [`{settings.PHOTO_DATASET}`](https://huggingface.co/datasets/{settings.PHOTO_DATASET}) at revision `{settings.PHOTO_DATASET_REVISION[:7]}`: photos whose captions by both captioners ({_captioners()}) finished within the token budget and that have a classified pixel under them. Both captioners describe the same photos.
+
+### The truth
+
+- **A sentence:** every class that covers at least 10% of its place's polygon on the map.
+- **A photo:** the single class of the map's pixel under the photo. Nodata pixels are dropped.
+
+### The sample
+
+Each text gets its H3 cell (resolution 5, about 250 km²). Cells take turns in a fixed random order (seed {settings.SEED}): one text from every cell, then a second from every cell, and so on. The first {settings.LIMIT:,} texts of each pool are kept, so the sample spreads over the map instead of piling up where texts are dense.
+
+### The model
+
+[`{settings.MODEL_ID}`](https://huggingface.co/{settings.MODEL_ID}) at revision `{settings.MODEL_REVISION[:7]}`, {settings.DTYPE}, served with `{settings.ENGINE}`. Zero-shot: the prompt holds the full class list and no examples (`{PROMPT_VERSION}` for EUNIS, `{WORLDCOVER_VERSION}` for WorldCover). Greedy decoding, repetition penalty {settings.REPETITION_PENALTY}, up to {settings.MAX_NEW_TOKENS:,} new tokens, thinking mode off. The model reasons briefly and ends with a `FINAL:` line; names outside the list are dropped, and an answer without that line, or cut at the token limit, counts as empty. The exact prompt is in each EUNIS folder's card.
+
+### The scores
+
+- **Micro F1** pools every answer, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones.
+- **Baseline:** always answer the most common true class of the sample. It is strong on micro F1 where one class dominates, and near zero on macro F1.
+
+### Nearest neighbours
+
+No language model: a test text takes the classes of its k most similar texts **from other regions** (k in {", ".join(str(k) for k in KS)}).
+
+- **Regions:** H3 hexagons of resolution {SPLIT_RESOLUTION}; {TEST_SHARE:.0%} of them, picked at random, hold the test texts, the rest the neighbours. Texts that also appear in the test are removed from the neighbours.
+- **Similarity:** cosine between the corpus's own sentence embeddings, [`{EMBEDDING_MODEL}`](https://huggingface.co/{EMBEDDING_MODEL}).
+- **Vote:** a class is predicted when at least {VOTE_SHARE:.0%} of the k neighbours have it; if none does, the most frequent one is.
+- **Per place:** the same, with one vector per polygon, the mean of its sentences' vectors.
+
+## Results
+
+{results_section(pools)}
+{relevance_section(pools)}{knn_section(pools)}{added}{pending_section(pending)}
+## Maps
+
+Where each sample was drawn from: the texts per H3 cell, the places (polygons) the sentences are about, and, for nearest neighbours, the neighbour and test regions.
+
+{maps_section(pools)}
+
+## Data fields
+
+Every `predictions.parquet` has one row per text, in sampling order. For photos, `text` is the caption and `polygon_id` the photo id; the gold codes are the map's codes of the task.
+
+{columns_table()}
+
+## Limitations
+
+- **The truth is a model too.** Both maps are classifications of satellite data, with their own errors. A sentence about a hotel may sit in a forest polygon, and the pixel under a photo is not always what the camera saw.
+- **A polygon is not a sentence.** The truth covers the whole polygon, while a sentence may speak of one building in it.
+- **One model, one prompt.** No examples, no tuning and no second reader. Other models or prompts may score differently.
+- **English only, uneven coverage.** OpenStreetMap, the web and photo sites cover some places far better than others; the sample spreads over the map but cannot add texts where there are none.
+- **Nearest-neighbour k.** The summary table above shows the k with the best per-text score, chosen on the test set; each folder's card lists every k.
+
+## Licence
+
+The results and code are released for research. The texts inside the predictions keep their own licences: OpenStreetMap data is under ODbL 1.0, web sentences under their sources' licences (CC BY-SA 4.0 and others), as listed in the [corpus card](https://huggingface.co/datasets/{settings.SOURCE_DATASET}). Photo captions describe photos whose licences are in the [photo dataset card](https://huggingface.co/datasets/{settings.PHOTO_DATASET}). The code is MIT: [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment).
+
+## Citation
+
+```bibtex
+@misc{{flandre2026georesetassessment,
+  author       = {{Flandre, No{{\\'e}}}},
+  title        = {{GeoReSeT Corpus Assessment}},
+  year         = {{2026}},
+  publisher    = {{Hugging Face}},
+  howpublished = {{\\url{{https://huggingface.co/datasets/{settings.RESULTS_DATASET}}}}}
+}}
+```
 """
     return front_matter(configs) + body
+
+
+def _table_of_contents() -> str:
+    return "\n".join(f"- [{title}](#{_anchor(title)})" for title in _CONTENTS)
+
+
+def _anchor(title: str) -> str:
+    kept = "".join(c for c in title.lower() if c.isalnum() or c in " -")
+    return kept.replace(" ", "-")
+
+
+def _worldcover_names() -> str:
+    return ", ".join(name.lower() for _, _, name in WORLDCOVER_CLASSES)
+
+
+def _labellers() -> str:
+    return " or ".join(settings.LABELLER_NAMES.values())
+
+
+def _captioners() -> str:
+    return " and ".join(name for name, _, _ in CAPTIONERS.values())
+
+
+def glance_table(pools: list[Variant]) -> str:
+    """Return one row per eval: how many pools, the best one, its score and baseline."""
+    rows = []
+    for task, unit, heading in EVALS:
+        members = _members(pools, task, unit)
+        if not members:
+            continue
+        best = max(members, key=lambda pool: _level_one(pool, "micro_f1"))
+        rows.append(
+            [
+                heading,
+                str(len(members)),
+                _pool_name(best),
+                f"{_level_one(best, 'micro_f1'):.3f}",
+                f"{_level_one(best, 'baseline_micro_f1'):.3f}",
+            ]
+        )
+    return markdown_table(["Eval", "Pools", "Best pool", "Micro F1", "Baseline"], rows)
 
 
 def results_section(pools: list[Variant]) -> str:
@@ -152,6 +308,40 @@ def results_section(pools: list[Variant]) -> str:
         for heading, members in groups
         if members
     )
+
+
+def relevance_section(pools: list[Variant]) -> str:
+    """Return the yes pool against the no pool of each labeller, or nothing."""
+    rows = [
+        _relevance_row(heading, name, pair["yes"], pair["no"])
+        for task, unit, heading in EVALS
+        for labelling_round, name in settings.LABELLER_NAMES.items()
+        if {"yes", "no"}
+        <= (pair := _by_landuse(_members(pools, task, unit), labelling_round)).keys()
+    ]
+    if not rows:
+        return ""
+    table = markdown_table(
+        ["Eval", "Labeller", "Describes land use", "Does not", "Difference"], rows
+    )
+    return f"""
+### Does the land-use label matter?
+
+Micro F1 at level 1 of the same model on the sentences a labeller marked as describing land use, and on the others. A positive difference means the label picks sentences that say more about the land.
+
+{table}
+"""
+
+
+def _by_landuse(pools: list[Variant], labelling_round: str) -> dict[str, Variant]:
+    return {
+        pool.landuse: pool for pool in pools if pool.labelling_round == labelling_round
+    }
+
+
+def _relevance_row(heading: str, name: str, yes: Variant, no: Variant) -> list[str]:
+    yes_f1, no_f1 = _level_one(yes, "micro_f1"), _level_one(no, "micro_f1")
+    return [heading, name, f"{yes_f1:.3f}", f"{no_f1:.3f}", f"{yes_f1 - no_f1:+.3f}"]
 
 
 def knn_section(pools: list[Variant]) -> str:
@@ -178,9 +368,9 @@ def knn_section(pools: list[Variant]) -> str:
         rows,
     )
     return f"""
-## Nearest neighbours
+### Nearest-neighbour scores
 
-No language model: a test text takes the classes of its k most similar texts from other regions, by the corpus's own sentence embeddings. Per place pools every sentence about one polygon. Micro F1 at level 1; the details are in each folder's card.
+No language model: a test text takes the classes of its k most similar texts from other regions. Micro F1 at level 1; every k and level is in each folder's card.
 
 {table}
 """
@@ -211,7 +401,7 @@ def pending_section(pending: Sequence[str]) -> str:
     if not pending:
         return ""
     items = "\n".join(f"- {line}" for line in pending)
-    return f"\n## Pending\n\n{items}\n"
+    return f"\n## Pending\n\nRuns that are not published yet. This card is updated as they land.\n\n{items}\n"
 
 
 def _members(pools: list[Variant], task: str, unit: str) -> list[Variant]:
@@ -330,6 +520,10 @@ def _pool_name(pool: Variant) -> str:
     if pool.unit == "photo":
         return f"{_maker(pool)} captions"
     return f"{_maker(pool)}, {_meaning(pool)}"
+
+
+def _level_one(pool: Variant, column: str) -> float:
+    return _value(_full_run(pool.metrics), column, 1)
 
 
 def _full_run(metrics: pl.DataFrame) -> pl.DataFrame:
