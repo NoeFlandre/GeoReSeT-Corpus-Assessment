@@ -9,7 +9,7 @@ Jobs run them through ``scripts/g5k/quality.sh``.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import polars as pl
 from huggingface_hub import hf_hub_download, snapshot_download
@@ -88,24 +88,10 @@ def _sample(parts: Iterator[pl.DataFrame]) -> pl.DataFrame:  # pragma: no cover
     return kept
 
 
-class _Binding(Protocol):  # pragma: no cover
-    """The C++ binding of a fastText model: it returns (probability, label) pairs."""
-
-    def predict(
-        self,
-        text: str,
-        k: int,
-        threshold: float,
-        on_unicode_error: str,
-    ) -> list[tuple[float, str]]:
-        """Return the pairs of ``text`` above ``threshold``; ``k=-1`` means all."""
-        ...
-
-
 class _FastTextModel(Protocol):  # pragma: no cover
-    """A fastText model, which keeps its binding in ``f``."""
+    """A fastText model, which keeps its C++ binding in ``f``."""
 
-    f: _Binding
+    f: Any
 
 
 class _FastTextPairs:  # pragma: no cover
@@ -116,7 +102,7 @@ class _FastTextPairs:  # pragma: no cover
     """
 
     def __init__(self, model: _FastTextModel) -> None:
-        self._binding = model.f
+        self._binding: Any = model.f
 
     def predict_pairs(self, text: str) -> list[tuple[float, str]]:
         """Return every language's (probability, label), all labels at once."""
