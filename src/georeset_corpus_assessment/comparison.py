@@ -48,8 +48,6 @@ CONFIG_FILES = (
     ("places-predictions", "knn_places/predictions.parquet"),
     ("places-metrics", "knn_places/metrics.parquet"),
 )
-# Experiments a pool has without nearest neighbours: the model's predictions and scores.
-_LLM_EXPERIMENTS = ("predictions", "metrics")
 # The evals, in card order: (task, unit, heading).
 EVALS = (
     ("eunis", "sentence", "EUNIS habitats, corpus sentences"),
@@ -350,11 +348,7 @@ def knn_section(pools: list[Variant]) -> str:
 
     Each row takes the k with the best per-sentence micro F1 at level 1.
     """
-    rows = [
-        _knn_row(pool, pool.knn, pool.places)
-        for pool in pools
-        if pool.knn is not None and pool.places is not None
-    ]
+    rows = [_knn_row(pool, pool.knn, pool.places) for pool in pools if pool.knn]
     if not rows:
         return ""
     table = markdown_table(
@@ -371,30 +365,35 @@ def knn_section(pools: list[Variant]) -> str:
     return f"""
 ### Nearest-neighbour scores
 
-No language model: a test text takes the classes of its k most similar texts from other regions. Micro F1 at level 1; every k and level is in each folder's card.
+No language model: a test text takes the classes of its k most similar texts from other regions. Micro F1 at level 1; every k and level is in each folder's card. Photos have no polygon, so no per-place score.
 
 {table}
 """
 
 
-def _knn_row(pool: Variant, knn: KnnResults, places: PlaceResults) -> list[str]:
+def _knn_row(pool: Variant, knn: KnnResults, places: PlaceResults | None) -> list[str]:
+    """Return one pool's best-k scores; a pool without places (photos) shows a dash."""
     sentences = knn.metrics.filter(pl.col("level") == 1)
     best = sentences.sort(["micro_f1", "k"], descending=[True, False]).row(
         0, named=True
-    )
-    per_place = places.metrics.filter(
-        (pl.col("level") == 1)
-        & (pl.col("bucket") == "all")
-        & (pl.col("k") == best["k"])
     )
     return [
         _heading(pool),
         _pool_name(pool),
         str(best["k"]),
         f"{best['micro_f1']:.3f}",
-        f"{per_place['micro_f1'][0]:.3f}",
+        _per_place(places, best["k"]),
         f"{best['baseline_micro_f1']:.3f}",
     ]
+
+
+def _per_place(places: PlaceResults | None, k: int) -> str:
+    if places is None:
+        return "—"
+    row = places.metrics.filter(
+        (pl.col("level") == 1) & (pl.col("bucket") == "all") & (pl.col("k") == k)
+    )
+    return f"{row['micro_f1'][0]:.3f}"
 
 
 _QUALITY_PENDING = "- **Text quality audit:**"
@@ -490,7 +489,7 @@ def _pool_maps(pool: Variant) -> str:
 def configs_for(variant: Variant) -> str:
     """Return the dataset configs of one pool; the first pool's predictions lead.
 
-    A pool with no nearest-neighbour experiments lists only its predictions and metrics.
+    A pool lists its nearest-neighbour files only for the experiments it has.
     """
     name = _config_name(variant)
     return "".join(
@@ -502,9 +501,13 @@ def configs_for(variant: Variant) -> str:
 
 def _config_files(variant: Variant) -> list[tuple[str, str]]:
     """Return the (experiment, file) pairs that the pool has."""
-    if variant.knn is None:
-        return [item for item in CONFIG_FILES if item[0] in _LLM_EXPERIMENTS]
-    return list(CONFIG_FILES)
+    has = {
+        "predictions": True,
+        "metrics": True,
+        "knn": variant.knn is not None,
+        "places": variant.places is not None,
+    }
+    return [item for item in CONFIG_FILES if has[item[0].split("-")[0]]]
 
 
 def _default_flag(variant: Variant, experiment: str) -> str:

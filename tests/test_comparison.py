@@ -225,3 +225,23 @@ def test_card_ends_with_limitations_licence_and_citation(legend: Legend) -> None
     assert "## Limitations" in text
     assert "## Licence" in text
     assert "@misc{flandre2026georesetassessment," in text
+
+
+def test_photo_knn_without_places_lists_its_knn_but_no_place_configs(
+    legend: Legend,
+) -> None:
+    photos = replace(
+        make_variant(legend, "photos", 50),
+        places=None,
+        folder="worldcover-photos-gemma/",
+        task="worldcover",
+        unit="photo",
+        captioner="gemma",
+    )
+    text = render_comparison([make_variant(legend, "yes", 10), photos])
+    assert "- config_name: worldcover-photos-gemma-knn-metrics\n" in text
+    assert "worldcover-photos-gemma-places" not in text
+    assert (
+        "| WorldCover land cover, photo captions | Gemma 4 E4B-it captions "
+        "| 1 | 0.100 | — | 0.300 |"
+    ) in text
