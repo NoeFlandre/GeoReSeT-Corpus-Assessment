@@ -48,7 +48,7 @@ LEGEND_URL = "https://zenodo.org/records/16985100/files/eunis_legend_detailed.cs
 # room for the 18 GB model and its cache, that accept this account's abaca jobs
 # (the others answer "only besteffort").
 CLUSTERS: dict[str, tuple[str, ...]] = {
-    "nancy": ("granite", "gres", "gruss", "grat"),
+    "nancy": ("granite", "gres", "gruss", "grat", "grele", "graffiti", "grue"),
     "grenoble": ("vercors17",),
     "rennes": ("abacus25", "abacus4"),
     "sophia": ("musa", "esterel41"),
