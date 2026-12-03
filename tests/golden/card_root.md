@@ -146,11 +146,7 @@ Every file is a dataset config named after its folder and file: `<folder>-predic
 ```python
 from datasets import load_dataset
 
-answers = load_dataset(
-    "NoeFlandre/GeoReSeT-Corpus-Assessment",
-    "landuse-yes-lfm-predictions",
-    split="train",
-)
+answers = load_dataset("NoeFlandre/GeoReSeT-Corpus-Assessment", "landuse-yes-lfm-predictions", split="train")
 ```
 
 To read many files, download the repository once and read it locally:
@@ -159,11 +155,7 @@ To read many files, download the repository once and read it locally:
 import polars as pl
 from huggingface_hub import snapshot_download
 
-root = snapshot_download(
-    "NoeFlandre/GeoReSeT-Corpus-Assessment",
-    repo_type="dataset",
-    allow_patterns=["*/metrics.parquet", "*/summary.json"],
-)
+root = snapshot_download("NoeFlandre/GeoReSeT-Corpus-Assessment", repo_type="dataset", allow_patterns=["*/metrics.parquet", "*/summary.json"])
 metrics = pl.read_parquet(f"{root}/landuse-yes-lfm/metrics.parquet")
 ```
 

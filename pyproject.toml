@@ -52,6 +52,8 @@ dev = [
 line-length = 88
 target-version = "py313"
 src = ["src", "tests", "."]
+# Golden files are rendered output: formatting them would break the comparison.
+extend-exclude = ["tests/golden"]
 
 [tool.ruff.lint]
 select = ["ALL"]
