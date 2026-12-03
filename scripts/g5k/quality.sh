@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # OAR CPU job of the text quality audit, on one abaca node with node-local downloads.
 # Modes:
+#   test              pytest only, for the red and green steps of a change
 #   check             make check on a copy of the code (lint, types, tests at 100%, CRAP, docs)
 #   score <dataset>   score one stratified sample: corpus, captions-gemma or captions-lfm
 #   report            summary table and boxplots of every scores file in gr-quality/scores
@@ -10,7 +11,7 @@
 #     "bash gr-quality/code/scripts/g5k/quality.sh score corpus"
 # The code is copied from ~/gr-quality/code, which only this workstream uses.
 set -euo pipefail
-MODE="${1:?usage: quality.sh check | score <dataset> | report}"
+MODE="${1:?usage: quality.sh test | check | score <dataset> | report}"
 CODE="$HOME/gr-quality/code"
 UV_VERSION=0.11.32
 W="/tmp/gr-quality-${OAR_JOB_ID:-local}"
@@ -30,6 +31,9 @@ cd "$W/code"
 uv sync --frozen --extra quality --group dev -q
 
 case "$MODE" in
+  test)
+    uv run --no-sync pytest -q
+    ;;
   check)
     make check
     echo "ALL CHECKS PASSED"
