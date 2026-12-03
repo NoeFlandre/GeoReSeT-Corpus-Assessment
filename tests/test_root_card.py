@@ -96,7 +96,7 @@ def test_refresh_rewrites_its_own_sections_and_keeps_the_others(
 ) -> None:
     live, pools = live_card(tmp_path, legend)
 
-    card = refresh_card(live, pools, ["new pending run"])
+    card = refresh_card(live, pools, ["new pending run"], FILES)
 
     assert "Stale scores." not in card
     assert "old pending run" not in card
@@ -110,7 +110,7 @@ def test_refresh_keeps_configs_written_by_other_runs(
 ) -> None:
     live, pools = live_card(tmp_path, legend)
 
-    card = refresh_card(live, pools, [])
+    card = refresh_card(live, pools, [], FILES)
 
     front = card.split("\n---\n", 1)[0]
     assert front.count(FOREIGN_CONFIG) == 1
@@ -123,9 +123,9 @@ def test_refresh_of_its_own_card_changes_nothing(
     tmp_path: Path, legend: Legend
 ) -> None:
     live, pools = live_card(tmp_path, legend)
-    once = refresh_card(live, pools, ["run"])
+    once = refresh_card(live, pools, ["run"], FILES)
 
-    assert refresh_card(once, pools, ["run"]) == once
+    assert refresh_card(once, pools, ["run"], FILES) == once
 
 
 def test_a_hub_folder_reads_back_its_breakdown(tmp_path: Path, legend: Legend) -> None:
@@ -142,3 +142,29 @@ def test_a_hub_folder_reads_back_its_breakdown(tmp_path: Path, legend: Legend) -
     assert pool.breakdown.by_source["source"].unique().to_list() == ["website"]
     assert f"*/{BY_SOURCE}" in SMALL_FILES
     assert f"*/{GOLD_LABELS}" in SMALL_FILES
+
+
+FILES = [
+    "extra/scores.parquet",
+    "eunis/sentences/yes/lfm/predictions.parquet",
+    "worldcover/sentences/translated/lfm/metrics.parquet",
+]
+
+
+def test_refresh_drops_a_carried_over_config_whose_files_are_gone(
+    tmp_path: Path, legend: Legend
+) -> None:
+    live, pools = live_card(tmp_path, legend)
+    live = live.replace(
+        "configs:\n",
+        "configs:\n"
+        "- config_name: landuse-yes-lfm-metrics\n"
+        "  data_files: landuse-yes-lfm/metrics.parquet\n",
+        1,
+    )
+
+    card = refresh_card(live, pools, [], FILES)
+
+    front = card.split("\n---\n", 1)[0]
+    assert "landuse-yes-lfm-metrics" not in front
+    assert FOREIGN_CONFIG in front
