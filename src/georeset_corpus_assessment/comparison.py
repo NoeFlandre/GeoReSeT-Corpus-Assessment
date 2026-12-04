@@ -9,12 +9,17 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
 from georeset_corpus_assessment import settings
-from georeset_corpus_assessment.breakdown import BREAKDOWN_DIR, BY_SOURCE, GOLD_LABELS
+from georeset_corpus_assessment.breakdown import (
+    ALL_SOURCES,
+    BREAKDOWN_DIR,
+    BY_SOURCE,
+    GOLD_LABELS,
+)
 from georeset_corpus_assessment.card import (
     LEGEND_RECORD,
     SENTENCES,
@@ -335,6 +340,10 @@ def _evals(pools: list[Variant]) -> list[tuple[str, list[Variant]]]:
 
 
 _NONE = "-"
+# Slices smaller than this are marked on the card: their scores are indicative only.
+SMALL_SLICE = 100
+# Gold classes shown next to each source's scores.
+GOLD_MIX = 3
 
 
 def breakdown_section(pools: list[Variant]) -> str:
@@ -349,13 +358,13 @@ def breakdown_section(pools: list[Variant]) -> str:
     return f"""
 ### Scores by source
 
-Micro and macro F1 at level 1 on the texts of each source alone: OpenStreetMap descriptions, websites, Wikipedia and Wikivoyage for the corpus, the photo platform for photos. These are slices of the runs above, not new samples: `Texts` gives the size of each slice, and a slice of a few dozen texts gives a noisy score. Nearest neighbours are at the k of the table above, on their own test set. Every level and k is in each folder's `breakdown/by_source.parquet`.
+Micro and macro F1 at level 1 on the texts of each source alone: OpenStreetMap descriptions, websites, Wikipedia and Wikivoyage for the corpus, the photo platform for photos. These are slices of the runs above, not new samples, so their sizes differ. Each score has its 95% bootstrap interval in brackets (1,000 resamples of the slice's texts): where two sources' intervals overlap, the card does not tell them apart. † marks a slice of fewer than {SMALL_SLICE} texts, its scores in italics: read them as indicative only. The sources also differ in the places they describe, so a score gap can come from easier gold classes rather than better text: `Gold classes` gives each source's most frequent level-1 classes in the model's sample, with their share of class occurrences. Nearest neighbours are at the k of the table above, on their own test set. Every level and k is in each folder's `breakdown/by_source.parquet`, and every class of every source in `breakdown/gold_labels.parquet`.
 
 {by_source}
 
 ### Gold classes
 
-How often each level-1 class is the truth in each pool's sample: share of all class occurrences, then the number of texts. A sentence's truth holds every class that covers at least 10% of its polygon, so one sentence can hold several classes; each class is counted once per text that holds it. A photo has exactly one class. Every level, and the neighbours' test set, is in each folder's `breakdown/gold_labels.parquet`.
+How often each level-1 class is the truth in each pool's whole sample: share of all class occurrences, then the number of texts. A sentence's truth holds every class that covers at least 10% of its polygon, so one sentence can hold several classes; each class is counted once per text that holds it. A photo has exactly one class. Every level, and the neighbours' test set, is in each folder's `breakdown/gold_labels.parquet`.
 
 {gold}
 """
@@ -373,25 +382,26 @@ def source_table(pools: list[Variant]) -> str:
         row
         for pool in pools
         if pool.breakdown is not None
-        for row in _source_rows(pool, pool.breakdown.by_source)
+        for row in _source_rows(pool, pool.breakdown)
     ]
     return markdown_table(
         [
             "Pool",
             "Source",
             "Texts",
-            "Micro F1",
-            "Macro F1",
+            "Micro F1 [95% CI]",
+            "Macro F1 [95% CI]",
+            "Gold classes",
             "Neighbour texts",
-            "Neighbour micro F1",
-            "Neighbour macro F1",
+            "Neighbour micro F1 [95% CI]",
+            "Neighbour macro F1 [95% CI]",
         ],
         rows,
     )
 
 
-def _source_rows(pool: Variant, by_source: pl.DataFrame) -> list[list[str]]:
-    level_one = by_source.filter(pl.col("level") == 1)
+def _source_rows(pool: Variant, tables: Breakdown) -> list[list[str]]:
+    level_one = tables.by_source.filter(pl.col("level") == 1)
     model = level_one.filter(pl.col("method") == "model")
     knn = (
         level_one.filter(
@@ -400,11 +410,13 @@ def _source_rows(pool: Variant, by_source: pl.DataFrame) -> list[list[str]]:
         if pool.knn is not None
         else level_one.clear()
     )
+    gold = _level_one_gold(tables)
     return [
         [
             _pool_name(pool) if index == 0 else "",
             row["source"],
             *_slice(row),
+            _gold_mix(gold.filter(pl.col("source") == row["source"])),
             *_slice(
                 next(
                     iter(knn.filter(pl.col("source") == row["source"]).to_dicts()), None
@@ -415,16 +427,37 @@ def _source_rows(pool: Variant, by_source: pl.DataFrame) -> list[list[str]]:
     ]
 
 
-def _slice(row: dict[str, object] | None) -> list[str]:
+def _slice(row: dict[str, Any] | None) -> list[str]:
+    """Return a slice's size and its two scores, small slices marked."""
     if row is None:
         return [_NONE] * 3
-    return [f"{row['texts']:,}", f"{row['micro_f1']:.3f}", f"{row['macro_f1']:.3f}"]
+    small = row["texts"] < SMALL_SLICE
+    scores = [
+        f"{row[name]:.3f} [{row[f'{name}_low']:.3f}, {row[f'{name}_high']:.3f}]"
+        for name in ("micro_f1", "macro_f1")
+    ]
+    if small:
+        return [f"{row['texts']:,} †", *(f"_{score}_" for score in scores)]
+    return [f"{row['texts']:,}", *scores]
+
+
+def _gold_mix(gold: pl.DataFrame) -> str:
+    """Return a source's most frequent gold classes and their shares."""
+    return (
+        ", ".join(
+            f"`{identifier}` {share:.0%}"
+            for identifier, share in gold.head(GOLD_MIX)
+            .select("identifier", "share")
+            .iter_rows()
+        )
+        or _NONE
+    )
 
 
 def gold_table(pools: list[Variant]) -> str:
     """Return the level-1 gold classes of the pools' samples, most frequent first."""
     tables = [(pool, pool.breakdown) for pool in pools if pool.breakdown is not None]
-    gold = [_level_one_gold(table) for _, table in tables]
+    gold = [_whole_sample_gold(table) for _, table in tables]
     names = [_pool_name(pool) for pool, _ in tables]
     return markdown_table(["Class", *names], _gold_rows(gold))
 
@@ -450,6 +483,11 @@ def _classes(gold: list[pl.DataFrame]) -> list[tuple[str, str | None]]:
 
 def _level_one_gold(tables: Breakdown) -> pl.DataFrame:
     return tables.gold_labels.filter(pl.col("sample") == "model", pl.col("level") == 1)
+
+
+def _whole_sample_gold(tables: Breakdown) -> pl.DataFrame:
+    gold = _level_one_gold(tables)
+    return gold.filter(pl.col("source") == ALL_SOURCES)
 
 
 def _class_label(identifier: str, name: str | None) -> str:
