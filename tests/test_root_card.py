@@ -178,4 +178,4 @@ def test_the_card_commit_carries_the_hero_image_with_the_readme() -> None:
         "README.md",
         "assets/pipeline.png",
     ]
-    assert operations[1].path_or_fileobj.endswith("pipeline.png")
+    assert str(operations[1].path_or_fileobj).endswith("pipeline.png")
