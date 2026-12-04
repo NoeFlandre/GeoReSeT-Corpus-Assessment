@@ -26,6 +26,7 @@ How much does a photo's caption tell about the habitat under the photo? A langua
 - **Levels:** EUNIS is a tree. Answers are scored at level 1, 2 and 3, as in the corpus.
 - **F1** goes from 0 to 1, higher is better. **Micro F1** pools all answers. **Macro F1** scores each class on its own and averages them.
 - **Baseline:** always answer the most common true class of the sample.
+- **Intervals:** each score is followed by its 95% bootstrap interval in brackets (1,000 resamples of the texts with replacement, fixed seed). Two scores whose intervals overlap are not told apart.
 
 ## Photos
 
@@ -38,9 +39,9 @@ How much does a photo's caption tell about the habitat under the photo? A langua
 
 | Level | Model micro F1 | Model macro F1 | Baseline micro F1 | Baseline macro F1 |
 |---|---|---|---|---|
-| 1 | 0.500 | 0.500 | 1.000 | 1.000 |
-| 2 | 0.500 | 0.500 | 1.000 | 1.000 |
-| 3 | 0.500 | 0.500 | 1.000 | 1.000 |
+| 1 | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| 2 | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| 3 | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 
 **In short:** the model names fewer classes than the map shows (0.33 against 1.00 per photo). It beats the one-word baseline on micro F1 at no level and on macro F1 at no level. Macro F1 favours the model because the baseline never names a rare class.
 

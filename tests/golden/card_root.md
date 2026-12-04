@@ -122,9 +122,9 @@ Micro and macro F1 at level 1 of the best pool of each eval, against a baseline 
 
 | Eval | Pools | Best pool | Micro F1 | Macro F1 | Baseline micro F1 | Baseline macro F1 |
 |---|---|---|---|---|---|---|
-| EUNIS habitats, corpus sentences | 4 | LFM2.5-2.6B, describes land use | 0.500 | 0.500 | 1.000 | 1.000 |
-| EUNIS habitats, photo captions | 1 | LFM3-VL-2B captions | 0.500 | 0.500 | 1.000 | 1.000 |
-| WorldCover land cover, corpus sentences | 1 | LFM2.5-2.6B, describes land use | 0.500 | 0.500 | 1.000 | 1.000 |
+| EUNIS habitats, corpus sentences | 4 | LFM2.5-2.6B, describes land use | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| EUNIS habitats, photo captions | 1 | LFM3-VL-2B captions | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| WorldCover land cover, corpus sentences | 1 | LFM2.5-2.6B, describes land use | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 
 ## What is being released
 
@@ -190,6 +190,7 @@ Each text gets its H3 cell (resolution 5, about 250 km²). Cells take turns in a
 
 - **Micro F1** pools every answer, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones.
 - **Baseline:** always answer the most common true class of the sample. It is strong on micro F1 where one class dominates, and near zero on macro F1.
+- **Intervals:** each score is followed by its 95% bootstrap interval in brackets (1,000 resamples of the texts with replacement, fixed seed). Two scores whose intervals overlap are not told apart.
 
 ### Nearest neighbours
 
@@ -206,23 +207,23 @@ No language model: a test text takes the classes of its k most similar texts **f
 
 | Pool | Method | Micro F1, L1 | Micro F1, L2 | Micro F1, L3 | Macro F1, L1 | Macro F1, L2 | Macro F1, L3 |
 |---|---|---|---|---|---|---|---|
-| LFM2.5-2.6B, describes land use | Language model | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 |
-|  | Baseline: most common class | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| LFM2.5-2.6B, describes land use | Language model | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] |
+|  | Baseline: most common class | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 |  | Nearest neighbours, k=1 | 0.100 | 0.200 | 0.300 | 0.010 | 0.020 | 0.030 |
 |  | Nearest neighbours per place, k=1 | 0.110 | 0.210 | 0.310 | 0.010 | 0.020 | 0.030 |
 |  | Baseline on the neighbour test | 0.300 | 0.300 | 0.300 | 0.030 | 0.030 | 0.030 |
-| LFM2.5-2.6B, does not | Language model | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 |
-|  | Baseline: most common class | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| LFM2.5-2.6B, does not | Language model | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] |
+|  | Baseline: most common class | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 |  | Nearest neighbours, k=1 | 0.100 | 0.200 | 0.300 | 0.010 | 0.020 | 0.030 |
 |  | Nearest neighbours per place, k=1 | 0.110 | 0.210 | 0.310 | 0.010 | 0.020 | 0.030 |
 |  | Baseline on the neighbour test | 0.300 | 0.300 | 0.300 | 0.030 | 0.030 | 0.030 |
-| Gemma 4 E4B-it, describes land use | Language model | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 |
-|  | Baseline: most common class | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| Gemma 4 E4B-it, describes land use | Language model | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] |
+|  | Baseline: most common class | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 |  | Nearest neighbours, k=1 | 0.100 | 0.200 | 0.300 | 0.010 | 0.020 | 0.030 |
 |  | Nearest neighbours per place, k=1 | 0.110 | 0.210 | 0.310 | 0.010 | 0.020 | 0.030 |
 |  | Baseline on the neighbour test | 0.300 | 0.300 | 0.300 | 0.030 | 0.030 | 0.030 |
-| Gemma 4 E4B-it, does not | Language model | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 |
-|  | Baseline: most common class | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| Gemma 4 E4B-it, does not | Language model | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] |
+|  | Baseline: most common class | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 |  | Nearest neighbours, k=1 | 0.100 | 0.200 | 0.300 | 0.010 | 0.020 | 0.030 |
 |  | Nearest neighbours per place, k=1 | 0.110 | 0.210 | 0.310 | 0.010 | 0.020 | 0.030 |
 |  | Baseline on the neighbour test | 0.300 | 0.300 | 0.300 | 0.030 | 0.030 | 0.030 |
@@ -231,8 +232,8 @@ No language model: a test text takes the classes of its k most similar texts **f
 
 | Pool | Method | Micro F1, L1 | Micro F1, L2 | Micro F1, L3 | Macro F1, L1 | Macro F1, L2 | Macro F1, L3 |
 |---|---|---|---|---|---|---|---|
-| LFM3-VL-2B captions | Language model | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 | 0.500 |
-|  | Baseline: most common class | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| LFM3-VL-2B captions | Language model | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] |
+|  | Baseline: most common class | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 |  | Nearest neighbours, k=1 | 0.100 | 0.200 | 0.300 | 0.010 | 0.020 | 0.030 |
 |  | Baseline on the neighbour test | 0.300 | 0.300 | 0.300 | 0.030 | 0.030 | 0.030 |
 
@@ -240,17 +241,17 @@ No language model: a test text takes the classes of its k most similar texts **f
 
 | Pool | Method | Micro F1 | Macro F1 |
 |---|---|---|---|
-| LFM2.5-2.6B, describes land use | Language model | 0.500 | 0.500 |
-|  | Baseline: most common class | 1.000 | 1.000 |
+| LFM2.5-2.6B, describes land use | Language model | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] |
+|  | Baseline: most common class | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 
 ### Does the land-use label matter?
 
-F1 at level 1 of the same model on the sentences a labeller marked as describing land use (`yes`), and on the others (`no`). A positive difference means the label picks sentences that say more about the land.
+F1 at level 1 of the same model on the sentences a labeller marked as describing land use (`yes`), and on the others (`no`). A positive difference means the label picks sentences that say more about the land. The difference is clear only where the two intervals do not overlap.
 
 | Eval | Labeller | Micro F1, yes | Micro F1, no | Difference | Macro F1, yes | Macro F1, no | Difference |
 |---|---|---|---|---|---|---|---|
-| EUNIS habitats, corpus sentences | LFM2.5-2.6B | 0.500 | 0.500 | +0.000 | 0.500 | 0.500 | +0.000 |
-| EUNIS habitats, corpus sentences | Gemma 4 E4B-it | 0.500 | 0.500 | +0.000 | 0.500 | 0.500 | +0.000 |
+| EUNIS habitats, corpus sentences | LFM2.5-2.6B | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | +0.000 | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | +0.000 |
+| EUNIS habitats, corpus sentences | Gemma 4 E4B-it | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | +0.000 | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | +0.000 |
 
 ## Pending
 

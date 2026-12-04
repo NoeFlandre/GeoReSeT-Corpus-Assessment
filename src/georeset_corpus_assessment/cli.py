@@ -18,6 +18,8 @@
 - ``card-translated``: splice the translated runs' section into the live root card.
 - ``breakdowns``: add the per-source and gold tables to the published pools that lack
   them or hold an older layout, in one commit (CPU job).
+- ``rescore``: add the bootstrap intervals to the score tables and cards of the
+  published pools that lack them, from their own answers, in one commit (CPU job).
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
 - ``quality report``: summary table and boxplots of the scores (CPU job).
 """
@@ -132,6 +134,7 @@ from georeset_corpus_assessment.quality_hub import (
     score_dataset,
 )
 from georeset_corpus_assessment.record import RECORD_FILE, RunRecord, write_record
+from georeset_corpus_assessment.rescore import folders_to_rescore, rescore
 from georeset_corpus_assessment.root_card import hub_variant, publish_root_card
 from georeset_corpus_assessment.sampling import matched_order, round_robin
 from georeset_corpus_assessment.scoring import Summary, top_languages
@@ -361,6 +364,14 @@ def _add_publish_commands(commands: argparse._SubParsersAction) -> None:
         root=False,
     )
     backfill.add_argument("--snapshot", type=Path, required=True)
+    rescored = _command(
+        commands,
+        "rescore",
+        "Add bootstrap intervals to the scores of the published pools, one commit",
+        _rescore,
+        root=False,
+    )
+    rescored.add_argument("--snapshot", type=Path, required=True)
 
     translated = _command(
         commands,
@@ -1161,29 +1172,16 @@ def _refresh_card(args: argparse.Namespace) -> None:  # pragma: no cover
 
 def _breakdowns(args: argparse.Namespace) -> None:  # pragma: no cover
     # One download of the answers, one pass over the corpus, then one commit.
-    api = HfApi(token=_token())
-    head = api.repo_info(settings.RESULTS_DATASET, repo_type="dataset").sha
-    snapshot_download(
-        settings.RESULTS_DATASET,
-        repo_type="dataset",
-        revision=head,
-        allow_patterns=[
-            f"*/{PREDICTIONS}",
-            "*/summary.json",
-            f"*/{BY_SOURCE}",
-            f"*/{GOLD_LABELS}",
-        ],
-        local_dir=args.snapshot,
+    head = _snapshot(
+        args.snapshot,
+        [f"*/{PREDICTIONS}", "*/summary.json", f"*/{BY_SOURCE}", f"*/{GOLD_LABELS}"],
     )
     records = {
         folder: _published_record(folder)
         for folder in folders_to_break_down(args.snapshot)
     }
     corpus = _sentence_sources(records)
-    legends = {
-        "eunis": load_legend(_eunis_legend(args.snapshot)),
-        "worldcover": load_legend(worldcover_legend()),
-    }
+    legends = _legends(args.snapshot)
     uploads = [
         CommitOperationAdd(path.relative_to(args.snapshot).as_posix(), str(path))
         for folder, record in records.items()
@@ -1196,6 +1194,55 @@ def _breakdowns(args: argparse.Namespace) -> None:  # pragma: no cover
         "Add per-source scores with intervals and gold class counts",
         parent=head,
     )
+
+
+def _rescore(args: argparse.Namespace) -> None:  # pragma: no cover
+    # One download of the answers and score tables, then one commit.
+    head = _snapshot(
+        args.snapshot,
+        [
+            "*/summary.json",
+            "*/README.md",
+            f"*/{PREDICTIONS}",
+            "*/metrics.parquet",
+            f"*/{LANGUAGES}",
+        ],
+    )
+    legends = _legends(args.snapshot)
+    uploads = []
+    for folder in folders_to_rescore(args.snapshot):
+        written = rescore(folder, legends[_published_record(folder).task])
+        print(f"{folder.relative_to(args.snapshot)}: {len(written)} files")  # noqa: T201
+        uploads += [
+            CommitOperationAdd(path.relative_to(args.snapshot).as_posix(), str(path))
+            for path in written
+        ]
+    if uploads:
+        _commit(uploads, "Add 95% bootstrap intervals to every score", parent=head)
+
+
+def _snapshot(snapshot: Path, patterns: list[str]) -> str | None:  # pragma: no cover
+    """Download the published files that match, at the head; return the head."""
+    head = (
+        HfApi(token=_token())
+        .repo_info(settings.RESULTS_DATASET, repo_type="dataset")
+        .sha
+    )
+    snapshot_download(
+        settings.RESULTS_DATASET,
+        repo_type="dataset",
+        revision=head,
+        allow_patterns=patterns,
+        local_dir=snapshot,
+    )
+    return head
+
+
+def _legends(snapshot: Path) -> dict[str, Legend]:  # pragma: no cover
+    return {
+        "eunis": load_legend(_eunis_legend(snapshot)),
+        "worldcover": load_legend(worldcover_legend()),
+    }
 
 
 def _sentence_sources(

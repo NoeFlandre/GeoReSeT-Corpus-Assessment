@@ -176,9 +176,18 @@ def test_card_ends_with_limitations_licence_and_citation(legend: Legend) -> None
     assert "@misc{flandre2026georesetassessment," in text
 
 
+def full_cell(variant: Variant, column: str, level: int) -> str:
+    """Return a full-run score as the card shows it: value and 95% interval."""
+    full = variant.metrics.filter(pl.col("prefix") == 3, pl.col("level") == level)
+    row = full.to_dicts()[0]
+    return (
+        f"{row[column]:.3f} [{row[f'{column}_low']:.3f}, {row[f'{column}_high']:.3f}]"
+    )
+
+
 def cells(variant: Variant, prefix: str = "") -> str:
     return " | ".join(
-        f"{full_value(variant, f'{prefix}{metric}_f1', level):.3f}"
+        full_cell(variant, f"{prefix}{metric}_f1", level)
         for metric in ("micro", "macro")
         for level in (1, 2, 3)
     )
@@ -237,7 +246,7 @@ def test_relevance_table_compares_the_yes_and_no_pools(legend: Legend) -> None:
     no = make_variant(legend, "no", 20)
     text = render_comparison([yes, no])
     row = " | ".join(
-        f"{full_value(yes, column, 1):.3f} | {full_value(no, column, 1):.3f} "
+        f"{full_cell(yes, column, 1)} | {full_cell(no, column, 1)} "
         f"| {full_value(yes, column, 1) - full_value(no, column, 1):+.3f}"
         for column in ("micro_f1", "macro_f1")
     )
@@ -249,7 +258,7 @@ def test_at_a_glance_gives_each_eval_its_best_pool(legend: Legend) -> None:
     yes = make_variant(legend, "yes", 10)
     text = render_comparison([yes])
     scores = " | ".join(
-        f"{full_value(yes, column, 1):.3f}"
+        full_cell(yes, column, 1)
         for column in ("micro_f1", "macro_f1", "baseline_micro_f1", "baseline_macro_f1")
     )
     assert (
@@ -279,9 +288,9 @@ def test_scores_by_source_list_each_slice_with_its_size(legend: Legend) -> None:
     assert "## Results" in text
     assert "### Scores by source" in text
     assert (
-        "| Pool | Source | Texts | Micro F1 [95% CI] | Macro F1 [95% CI] "
-        "| Gold classes | Neighbour texts | Neighbour micro F1 [95% CI] "
-        "| Neighbour macro F1 [95% CI] |"
+        "| Pool | Source | Texts | Micro F1 | Macro F1 "
+        "| Gold classes | Neighbour texts | Neighbour micro F1 "
+        "| Neighbour macro F1 |"
     ) in text
     # The model hits s0 and misses s1 (truncated); s2 is a miss on website.
     assert (

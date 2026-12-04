@@ -25,6 +25,10 @@ on abaca too (`scripts/g5k/check.sh`).
 4. **Score** (`georeset-assess finalize`): micro and macro F1 at levels 1, 2 and 3 on
    the first 1,000, 10,000 and 100,000 positions, against an always-most-frequent
    baseline. A parent class is positive when any of its children is positive.
+   Every F1, the model's and the baseline's, here and in the nearest-neighbour,
+   per-place and per-language tables, has its 95% percentile bootstrap interval
+   in `<column>_low` and `<column>_high` (1,000 resamples of the texts with
+   replacement, fixed seed); the cards print it in brackets after the score.
    The record in `summary.json` names the model and its revision. The same step
    slices the answers, with no new run, into `breakdown/by_source.parquet` (micro
    and macro F1, each with its 95% percentile bootstrap interval over 1,000
@@ -58,6 +62,11 @@ on abaca too (`scripts/g5k/check.sh`).
    from an older layout: one download of the answers, one pass over
    the corpus for the sentence sources, one commit, refused if the dataset moved
    meanwhile. Run `refresh-card` after it.
+   `georeset-assess rescore --snapshot <dir>` adds the intervals to the pools
+   published before them: it scores each pool's own answers again (model,
+   languages, nearest neighbours, places), refuses a pool whose point scores do
+   not come out as published, rewrites the score tables of its card in place, and
+   commits once. Run `refresh-card` after it.
 6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):
    every map of every folder is drawn by one function (`worldmap.plot`), in one
    design: a dark plate carrée frame with the 2:1 shape of the world, the title

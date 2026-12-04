@@ -30,6 +30,7 @@ How much does a sentence about a place tell about the habitat there? Three exper
 - **Levels:** EUNIS is a tree. Level 1 has 2 broad classes, level 2 has 2, level 3 has 1. Answers are scored at all three: at level 1, `MA211` counts as `MA2`. A class with no finer split keeps its name at every level.
 - **F1** goes from 0 to 1, higher is better. **Micro F1** pools all answers, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones.
 - **Baseline:** always answer the most common true class of the test set.
+- **Intervals:** each score is followed by its 95% bootstrap interval in brackets (1,000 resamples of the texts with replacement, fixed seed). Two scores whose intervals overlap are not told apart.
 
 ## Sentences
 
@@ -50,9 +51,9 @@ How much does a sentence about a place tell about the habitat there? Three exper
 
 | Level | Model micro F1 | Model macro F1 | Baseline micro F1 | Baseline macro F1 |
 |---|---|---|---|---|
-| 1 | 0.501 | 0.501 | 1.000 | 1.000 |
-| 2 | 0.501 | 0.501 | 1.000 | 1.000 |
-| 3 | 0.501 | 0.501 | 1.000 | 1.000 |
+| 1 | 0.501 [0.467, 0.534] | 0.501 [0.467, 0.534] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| 2 | 0.501 [0.467, 0.534] | 0.501 [0.467, 0.534] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| 3 | 0.501 [0.467, 0.534] | 0.501 [0.467, 0.534] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 
 **In short:** the model names fewer classes than the map shows (0.33 against 1.00 per sentence). It beats the one-word baseline on micro F1 at no level and on macro F1 at no level. Macro F1 favours the model because the baseline never names a rare class.
 

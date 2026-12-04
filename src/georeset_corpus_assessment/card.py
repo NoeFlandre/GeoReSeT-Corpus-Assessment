@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.knn import SPLIT_RESOLUTION, TEST_SHARE, VOTE_SHARE
 from georeset_corpus_assessment.legend import MAX_LEVEL
+from georeset_corpus_assessment.metrics import CONFIDENCE, RESAMPLES
 from georeset_corpus_assessment.photos import CAPTIONERS
 from georeset_corpus_assessment.places import ALL, BUCKETS
 from georeset_corpus_assessment.prompt import build_messages, candidates
+from georeset_corpus_assessment.scoring import F1_COLUMNS
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from georeset_corpus_assessment.legend import EunisClass, Legend
     from georeset_corpus_assessment.scoring import Summary
@@ -78,6 +80,12 @@ class PlaceResults:
 
 LEGEND_RECORD = settings.LEGEND_URL.split("/files/")[0]
 
+_F1 = ("micro", "macro")
+INTERVAL_NOTE = (
+    f"- **Intervals:** each score is followed by its {CONFIDENCE:.0%} bootstrap "
+    f"interval in brackets ({RESAMPLES:,} resamples of the texts with replacement, "
+    "fixed seed). Two scores whose intervals overlap are not told apart."
+)
 RESULTS_HEADER = [
     "Level",
     "Model micro F1",
@@ -98,6 +106,14 @@ def markdown_table(header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
     return "\n".join(lines)
 
 
+def scored(row: Mapping[str, Any], column: str) -> str:
+    """Return a score to three decimals, then its 95% interval when the row has one."""
+    value = f"{row[column]:.3f}"
+    if f"{column}_low" not in row:
+        return value
+    return f"{value} [{row[f'{column}_low']:.3f}, {row[f'{column}_high']:.3f}]"
+
+
 def results_table(metrics: pl.DataFrame, prefix: int) -> str:
     """Return the Markdown table of one prefix, one row per level."""
     rows = metrics.filter(metrics["prefix"] == prefix).sort("level")
@@ -106,10 +122,7 @@ def results_table(metrics: pl.DataFrame, prefix: int) -> str:
         [
             [
                 str(row["level"]),
-                f"{row['micro_f1']:.3f}",
-                f"{row['macro_f1']:.3f}",
-                f"{row['baseline_micro_f1']:.3f}",
-                f"{row['baseline_macro_f1']:.3f}",
+                *(scored(row, column) for column in F1_COLUMNS),
             ]
             for row in rows.iter_rows(named=True)
         ],
@@ -238,20 +251,20 @@ def _code_list(classes: list[EunisClass]) -> str:
 def knn_table(metrics: pl.DataFrame) -> str:
     """Return one row per k and one for the baseline, micro then macro F1 per level."""
     header = ["k", "Micro F1 L1", "L2", "L3", "Macro F1 L1", "L2", "L3"]
-    rows = []
-    for k in sorted(set(metrics["k"].to_list())):
-        by_k = metrics.filter(pl.col("k") == k).sort("level")
-        rows.append([str(k), *_scores(by_k["micro_f1"], by_k["macro_f1"])])
-    first = metrics.filter(pl.col("k") == metrics["k"].min()).sort("level")
+    rows = [
+        [str(k), *_scores(metrics.filter(pl.col("k") == k))]
+        for k in sorted(set(metrics["k"].to_list()))
+    ]
+    first = metrics.filter(pl.col("k") == metrics["k"].min())
     baseline = f"Always `{first['baseline'][0]}`"
-    rows.append(
-        [baseline, *_scores(first["baseline_micro_f1"], first["baseline_macro_f1"])]
-    )
+    rows.append([baseline, *_scores(first, "baseline_")])
     return markdown_table(header, rows)
 
 
-def _scores(micro: pl.Series, macro: pl.Series) -> list[str]:
-    return [f"{value:.3f}" for value in [*micro, *macro]]
+def _scores(frame: pl.DataFrame, prefix: str = "") -> list[str]:
+    """Return micro F1 at every level, then macro F1, of ``prefix`` columns."""
+    rows = frame.sort("level").to_dicts()
+    return [scored(row, f"{prefix}{metric}_f1") for metric in _F1 for row in rows]
 
 
 def knn_section(knn: KnnResults) -> str:
@@ -300,11 +313,10 @@ def place_breakdown(metrics: pl.DataFrame) -> str:
 def _bucket_row(rows: pl.DataFrame, name: str, ks: list[int]) -> list[str]:
     cells = []
     for k in ks:
-        by_k = rows.filter(pl.col("k") == k)
-        levels = dict(
-            zip(by_k["level"].to_list(), by_k["micro_f1"].to_list(), strict=True)
+        levels = {row["level"]: row for row in rows.filter(pl.col("k") == k).to_dicts()}
+        cells.append(
+            f"{scored(levels[1], 'micro_f1')} / {scored(levels[MAX_LEVEL], 'micro_f1')}"
         )
-        cells.append(f"{levels[1]:.3f} / {levels[MAX_LEVEL]:.3f}")
     return [name, f"{rows['sentences'][0]:,}", *cells]
 
 
@@ -374,6 +386,7 @@ How well does a language model name the land cover a sentence describes, worldwi
 - **Classes:** the eleven classes of the map, one level, no hierarchy.
 - **F1** goes from 0 to 1, higher is better. **Micro F1** pools all answers. **Macro F1** scores each class on its own and averages them.
 - **Baseline:** always answer the most common true class of the sample.
+{INTERVAL_NOTE}
 
 ## Sentences
 
@@ -447,6 +460,7 @@ How much does a photo's caption tell about {about.question}
 - **Classes:** {about.classes}
 - **F1** goes from 0 to 1, higher is better. **Micro F1** pools all answers. **Macro F1** scores each class on its own and averages them.
 - **Baseline:** always answer the most common true class of the sample.
+{INTERVAL_NOTE}
 
 ## Photos
 
@@ -467,9 +481,6 @@ How much does a photo's caption tell about {about.question}
     return front_matter() + body
 
 
-_F1 = ("micro", "macro")
-
-
 def language_table(scores: pl.DataFrame, levels: Sequence[int]) -> str:
     """Return one row per source language: its sentences and F1 at each level."""
     header = ["Language", "Sentences"] + [
@@ -486,9 +497,9 @@ def _language_row(
     own = scores.filter(pl.col("language") == language).sort("level")
     kept = own.filter(pl.col("level").is_in(list(levels)))
     cells = [
-        f"{value:.3f}"
+        scored(row, f"{metric}_f1")
         for row in kept.iter_rows(named=True)
-        for value in (row["micro_f1"], row["macro_f1"])
+        for metric in _F1
     ]
     return [f"`{language}`", f"{own['sentences'][0]:,}", *cells]
 
@@ -553,6 +564,7 @@ How much does a sentence about a place tell about the habitat there? Three exper
 - **Levels:** EUNIS is a tree. Level 1 has {counts[1]} broad classes, level 2 has {counts[2]}, level 3 has {counts[3]}. Answers are scored at all three: at level 1, `{example.identifier}` counts as `{example.path[0]}`. A class with no finer split keeps its name at every level.
 - **F1** goes from 0 to 1, higher is better. **Micro F1** pools all answers, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones.
 - **Baseline:** always answer the most common true class of the test set.
+{INTERVAL_NOTE}
 
 ## Sentences
 
