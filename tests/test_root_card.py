@@ -168,3 +168,14 @@ def test_refresh_drops_a_carried_over_config_whose_files_are_gone(
     front = card.split("\n---\n", 1)[0]
     assert "landuse-yes-lfm-metrics" not in front
     assert FOREIGN_CONFIG in front
+
+
+def test_the_card_commit_carries_the_hero_image_with_the_readme() -> None:
+    from georeset_corpus_assessment.root_card import card_operations  # noqa: PLC0415
+
+    operations = card_operations("# card")
+    assert [op.path_in_repo for op in operations] == [
+        "README.md",
+        "assets/pipeline.png",
+    ]
+    assert operations[1].path_or_fileobj.endswith("pipeline.png")
