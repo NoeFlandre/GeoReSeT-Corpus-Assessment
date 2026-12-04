@@ -24,6 +24,7 @@ from georeset_corpus_assessment.card import (
     EVALS,
     LEGEND_RECORD,
     MEANING,
+    SENTENCES,
     WORLDCOVER_RECORD,
     columns_table,
     eval_heading,
@@ -52,6 +53,7 @@ from georeset_corpus_assessment.publish import (
     POLYGON_MAP,
     variant_prefix,
 )
+from georeset_corpus_assessment.shared import SHARED_DIR, SHARED_SCORES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -73,6 +75,7 @@ CONFIG_FILES = (
     ("gold-labels", GOLD_LABELS),
     ("landscape-metrics", LANDSCAPE_SCORES),
     ("landscape-gold-labels", LANDSCAPE_GOLD),
+    ("shared-metrics", SHARED_SCORES),
 )
 # Levels each task is scored at: EUNIS is a three-level tree, WorldCover is flat.
 LEVELS = {"eunis": (1, 2, 3), "worldcover": (1,)}
@@ -89,6 +92,8 @@ class Variant:
     ``source_revision`` is the dataset revision its texts were read at; empty means
     the pinned corpus revision.
     ``landscape`` holds a photo pool's scores per landscape-score bin, once computed.
+    ``shared`` holds a sentence pool's scores on the sentences its sample shares
+    with the other labeller's, once computed.
     """
 
     landuse: str
@@ -107,6 +112,7 @@ class Variant:
     breakdown: Breakdown | None = None
     source_revision: str = ""
     landscape: Landscape | None = None
+    shared: pl.DataFrame | None = None
 
     @property
     def prefix(self) -> str:
@@ -227,6 +233,7 @@ def _more_results(pools: list[Variant]) -> str:
     parts = [
         ("Every pool and method, at every level", results_section(pools)),
         ("Does the land-use label matter?", relevance_section(pools)),
+        ("LFM and Gemma on the same sentences", shared_section(pools)),
         ("Scores by source and gold classes", breakdown_section(pools)),
         ("The folders", folders_table(pools)),
         ("Maps", maps_section(pools)),
@@ -697,6 +704,135 @@ def _relevance_row(heading: str, name: str, yes: Variant, no: Variant) -> list[s
     return cells
 
 
+def shared_section(pools: list[Variant]) -> str:
+    """Return both labellers' scores on the sentences their samples share, or nothing.
+
+    One row per eval and kind of sentence that has the two labellers' pools.
+    """
+    rows = [
+        _shared_row(heading, pair)
+        for task, unit, heading in EVALS
+        for pair in _labeller_pairs(pools, task, unit)
+    ]
+    if not rows:
+        return ""
+    lfm, gemma = settings.LABELLER_NAMES.values()
+    table = markdown_table(
+        ["Eval", "Sentences", "Shared", lfm, gemma, "Difference"], rows
+    )
+    return f"""
+### Same sentences for both labellers
+
+Each labeller's pool gives it its own sample, so the two labellers' rows above score partly different sentences. Here both are scored on the sentences their two samples share: micro F1 at level 1 of the language model. Each folder's card has every score on them.
+
+{table}
+"""
+
+
+def _labeller_pairs(
+    pools: list[Variant], task: str, unit: str
+) -> list[tuple[Variant, Variant]]:
+    """Return the (LFM, Gemma) pools of one eval with shared scores, per kind."""
+    rounds = list(settings.LABELLER_NAMES)
+    by_kind: dict[tuple[str, str], dict[str, Variant]] = {}
+    for pool in _members(pools, task, unit):
+        if pool.shared is not None:
+            kind = by_kind.setdefault((pool.landuse, pool.sentences), {})
+            kind[pool.labelling_round] = pool
+    return [
+        (kind[rounds[0]], kind[rounds[1]])
+        for kind in by_kind.values()
+        if len(kind) == len(rounds)
+    ]
+
+
+def _shared_row(heading: str, pair: tuple[Variant, Variant]) -> list[str]:
+    first, second = (_shared_model(pool) for pool in pair)
+    return [
+        heading,
+        f"{MEANING[pair[0].landuse]}{SENTENCES[pair[0].sentences][0]}",
+        f"{first['texts']:,}",
+        scored(first, "micro_f1"),
+        scored(second, "micro_f1"),
+        f"{first['micro_f1'] - second['micro_f1']:+.3f}",
+    ]
+
+
+def _shared_model(pool: Variant) -> dict[str, Any]:
+    """Return the language model's level-1 scores on the shared sentences."""
+    assert pool.shared is not None  # noqa: S101
+    return _shared_level_one(pool.shared, "model").to_dicts()[0]
+
+
+def _shared_level_one(shared: pl.DataFrame, method: str) -> pl.DataFrame:
+    return shared.filter(pl.col("level") == 1, pl.col("method") == method)
+
+
+def pool_shared_section(pool: Variant, shared: pl.DataFrame) -> str:
+    """Return a sentence pool's own section: its scores on the shared sentences."""
+    other = next(
+        name
+        for labelling_round, name in settings.LABELLER_NAMES.items()
+        if labelling_round != pool.labelling_round
+    )
+    full = _level_one_row(pool)
+    rows = [
+        _method_row("Language model, whole sample", full["sentences"], full),
+        _method_row(
+            "Language model, shared sentences",
+            None,
+            _shared_level_one(shared, "model").to_dicts()[0],
+        ),
+    ]
+    if pool.knn is not None:
+        rows += _knn_shared_rows(pool.knn.metrics, shared)
+    table = markdown_table(["Method", "Sentences", "Micro F1", "Macro F1"], rows)
+    return f"""## Same sentences as the other labeller
+
+{other} labelled the corpus too, and its pool for this eval gives a sample that shares only part of this one's sentences. To compare the two labellers on identical text, this pool is scored again on the shared sentences alone (level 1, 95% intervals), beside its scores on its whole sample. All levels and k are in `{SHARED_SCORES}`.
+
+{table}
+
+"""
+
+
+def _knn_shared_rows(metrics: pl.DataFrame, shared: pl.DataFrame) -> list[list[str]]:
+    """Return the neighbours' rows: on their test set, then on its shared part."""
+    k = best_k(metrics)
+    knn = _at_k(metrics, k).filter(pl.col("level") == 1).to_dicts()[0]
+    rows = [
+        _method_row(f"Nearest neighbours, k={k}, test sentences", knn["sentences"], knn)
+    ]
+    on_shared = _shared_level_one(shared, "knn").filter(pl.col("k") == k).to_dicts()
+    rows += [
+        _method_row(f"Nearest neighbours, k={k}, shared test sentences", None, row)
+        for row in on_shared
+    ]
+    return rows
+
+
+def _method_row(name: str, texts: int | None, row: dict[str, Any]) -> list[str]:
+    count = row["texts"] if texts is None else texts
+    return [name, f"{count:,}", scored(row, "micro_f1"), scored(row, "macro_f1")]
+
+
+def place_section(card: str, section: str, anchor: str) -> str:
+    """Return ``card`` with ``section`` before its ``anchor`` section, else at its end.
+
+    An earlier copy of the section is replaced either way.
+    """
+    if f"\n## {anchor}\n" in card:
+        return splice_section(card, section, anchor)
+    heading = section.splitlines()[0]
+    kept = re.sub(
+        rf"\n{re.escape(heading)}\n.*?(?=^## |\Z)",
+        "",
+        card,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    return f"{kept}\n{section.rstrip()}\n"
+
+
 _QUALITY_PENDING = "- **Text quality audit:**"
 
 
@@ -901,6 +1037,7 @@ def _config_files(variant: Variant) -> list[tuple[str, str]]:
         PLACES_DIR: variant.places is not None,
         BREAKDOWN_DIR: variant.breakdown is not None,
         LANDSCAPE_DIR: variant.landscape is not None,
+        SHARED_DIR: variant.shared is not None,
     }
     return [item for item in CONFIG_FILES if has.get(item[1].rpartition("/")[0], True)]
 

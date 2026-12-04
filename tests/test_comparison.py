@@ -8,7 +8,9 @@ from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import breakdown
 from georeset_corpus_assessment.comparison import (
     Variant,
+    place_section,
     pool_landscape_section,
+    pool_shared_section,
     render_comparison,
     splice_section,
 )
@@ -16,6 +18,7 @@ from georeset_corpus_assessment.landscape import landscape
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.publish import HERO
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
+from georeset_corpus_assessment.shared import shared_scores
 from support import knn_results, make_results, place_results
 
 EUNIS_HEADER = (
@@ -504,3 +507,105 @@ def test_pools_without_landscape_tables_have_no_landscape_section(
 
     assert "### Scores by landscape score" not in text
     assert "-landscape-" not in text
+
+
+GEMMA_ROUND = "gemma4-e4b-p2fb4856"
+
+
+def with_shared(legend: Legend, labelling_round: str) -> Variant:
+    """Return a yes pool scored again on its first two sentences, s0 and s1."""
+    rows = make_results(legend)
+    knn = rows.select("id", "gold_identifiers", "predicted").with_columns(k=pl.lit(1))
+    return replace(
+        make_variant(legend, "yes", 10, labelling_round=labelling_round),
+        folder=f"eunis/sentences/yes/{labelling_round[:3]}/",
+        shared=shared_scores(rows, knn, pl.Series("id", ["s0", "s1"]), legend),
+    )
+
+
+def test_root_card_compares_the_labellers_on_their_shared_sentences(
+    legend: Legend,
+) -> None:
+    pools = [
+        with_shared(legend, settings.DEFAULT_ROUND),
+        with_shared(legend, GEMMA_ROUND),
+    ]
+
+    text = render_comparison(pools)
+
+    assert "### Same sentences for both labellers" in text
+    assert (
+        "| Eval | Sentences | Shared | LFM2.5-2.6B | Gemma 4 E4B-it | Difference |"
+    ) in text
+    # s0 is a hit and s1 a truncated miss: P = 1, R = 1/2.
+    assert (
+        "| EUNIS habitats, corpus sentences | describes land use | 2 "
+        "| 0.667 [0.000, 1.000] | 0.667 [0.000, 1.000] | +0.000 |"
+    ) in text
+
+
+def test_a_lone_labeller_has_no_shared_table(legend: Legend) -> None:
+    text = render_comparison([with_shared(legend, settings.DEFAULT_ROUND)])
+
+    assert "### Same sentences for both labellers" not in text
+
+
+def test_a_folder_card_gives_its_scores_on_the_shared_sentences(
+    legend: Legend,
+) -> None:
+    pool = with_shared(legend, settings.DEFAULT_ROUND)
+    assert pool.shared is not None
+
+    section = pool_shared_section(pool, pool.shared)
+
+    assert section.startswith("## Same sentences as the other labeller\n")
+    assert "Gemma 4 E4B-it" in section
+    assert "| Method | Sentences | Micro F1 | Macro F1 |" in section
+    assert "| Language model, whole sample | 3 |" in section
+    assert "| Language model, shared sentences | 2 | 0.667 [0.000, 1.000] |" in section
+    assert "| Nearest neighbours, k=1, shared test sentences | 2 |" in section
+
+
+def test_shared_scores_are_a_dataset_config(legend: Legend) -> None:
+    text = render_comparison([with_shared(legend, settings.DEFAULT_ROUND)])
+
+    assert (
+        "- config_name: eunis-sentences-yes-lfm-shared-metrics\n"
+        "  data_files: eunis/sentences/yes/lfm/shared/metrics.parquet\n"
+    ) in text
+
+
+def test_a_section_is_added_at_the_end_of_a_card_without_the_anchor() -> None:
+    card = "# Card\n\n## Results\n\nx\n"
+
+    placed = place_section(card, "## Extra\n\nz\n\n", "Files")
+
+    assert placed == "# Card\n\n## Results\n\nx\n\n## Extra\n\nz\n"
+    assert place_section(placed, "## Extra\n\nw\n\n", "Files") == placed.replace(
+        "z", "w"
+    )
+
+
+def test_a_folder_without_neighbours_gives_its_model_on_shared_sentences(
+    legend: Legend,
+) -> None:
+    pool = replace(with_shared(legend, GEMMA_ROUND), knn=None, places=None)
+    assert pool.shared is not None
+
+    section = pool_shared_section(pool, pool.shared)
+
+    assert "LFM2.5-2.6B labelled the corpus too" in section
+    assert "Nearest neighbours" not in section
+
+
+def test_neighbours_without_shared_test_sentences_get_no_shared_row(
+    legend: Legend,
+) -> None:
+    pool = with_shared(legend, GEMMA_ROUND)
+    assert pool.shared is not None
+    model_only = pool.shared.filter(pl.col("method") == "model")
+
+    section = pool_shared_section(pool, model_only)
+
+    assert "Nearest neighbours, k=1, test sentences" in section
+    assert "shared test sentences" not in section
