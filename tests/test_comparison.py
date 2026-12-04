@@ -609,3 +609,14 @@ def test_neighbours_without_shared_test_sentences_get_no_shared_row(
 
     assert "Nearest neighbours, k=1, test sentences" in section
     assert "shared test sentences" not in section
+
+
+def test_knn_regions_are_a_dataset_config_and_the_card_has_a_size(
+    legend: Legend,
+) -> None:
+    text = render_comparison([make_variant(legend, "yes", 10)])
+    assert (
+        "- config_name: eunis-sentences-yes-lfm-knn-regions\n"
+        "  data_files: eunis/sentences/yes/lfm/knn/regions.parquet\n"
+    ) in text
+    assert "\nsize_categories:\n- 1M<n<10M\n" in text.split("\n---\n")[0]

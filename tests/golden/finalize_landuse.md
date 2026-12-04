@@ -1,6 +1,8 @@
 ---
 license: other
 pretty_name: GeoReSeT Corpus Assessment
+size_categories:
+- 1M<n<10M
 task_categories:
 - text-classification
 language:
