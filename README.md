@@ -9,13 +9,16 @@
 [![Coverage 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment/actions/workflows/ci.yml?query=branch%3Amain)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
-Measures how much the [GeoReSeT corpus](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) says about the
-places it describes. An LLM (Qwen3.5-9B) reads one sentence and names the EUNIS habitat classes of the polygon the
-sentence is about; its answers are scored against the EUNIS map at three levels of the hierarchy, on samples of
-1,000, 10,000 and 100,000 sentences balanced across H3 cells. The same run on sentences labelled relevant and not
-relevant to land use shows whether the corpus' labelling helps.
+Measures how much the [GeoReSeT corpus](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) and the
+[GeoReSeT photo captions](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) tell about the
+place they describe. An LLM (Qwen3.5-9B) reads one sentence or one caption and names the land classes of the place,
+scored against two maps: the EUNIS habitat map, at three levels of its hierarchy, and ESA WorldCover 2021. A
+nearest-neighbour vote over the text embeddings, with test regions held out, is the second method; a one-word
+baseline is the floor. Every score carries a 95% bootstrap interval.
 
-Results: [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment).
+The pools compare the corpus' land-use labels (sentences labelled relevant or not, by LFM2.5 and by Gemma), original
+text against its English translation, and the two photo captioners. Results, per pool and per method, are in
+[`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment).
 Method and Grid'5000 runbook: [docs/evaluation.md](docs/evaluation.md).
 
 ## Usage
@@ -48,11 +51,13 @@ It has three repositories, each with its dataset on the Hugging Face Hub:
 
 | Repository | Dataset | What it does |
 |---|---|---|
-| [GeoReSeT-Corpus](https://github.com/NoeFlandre/GeoReSeT-Corpus) | [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) | Builds the corpus: multilingual sentences tied to OpenStreetMap polygons, labelled for land-use relevance, translated and embedded. |
-| [GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos) | [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) | Recovers geotagged photos and describes each one: embeddings, a landscape score and a caption. |
-| [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment) | [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment) | Evaluates the corpus: how well an LLM recovers the EUNIS habitat classes of a place from its text. |
+| [GeoReSeT-Corpus](https://github.com/NoeFlandre/GeoReSeT-Corpus) | [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) | Builds the corpus: multilingual sentences tied to OpenStreetMap polygons, labelled for land-use relevance by two LLMs, translated to English and embedded. |
+| [GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos) | [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) | Recovers geotagged photos from public platforms and describes each one: two captions, their embeddings and a landscape score. |
+| [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment) | [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment) | Evaluates both: how well an LLM or a nearest-neighbour vote recovers the EUNIS habitat or WorldCover land cover of a place from its sentences or its photo captions. |
 
-All heavy computation runs on [Grid'5000](https://www.grid5000.fr).
+The corpus and the photos are built independently; the assessment reads both, each pinned to a fixed revision.
+All heavy computation runs on [Grid'5000](https://www.grid5000.fr). Each repository's `docs/status.md` says what is
+done and what is next; open items are GitHub issues labelled `pending`.
 
 ## Citation
 
