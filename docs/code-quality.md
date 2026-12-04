@@ -32,12 +32,12 @@ statements covered.
 
 ```bash
 make lint        # ruff format/check, vulture, duplicate-code
-make typecheck   # ty
+make type        # ty
 make test        # pytest with coverage (fails under 100%)
 make crap        # CRAP gate, depends on test
 make docs        # strict MkDocs build
 make mutate      # mutation testing (slow, not part of make check)
-make check       # lint, typecheck, test, crap, docs
+make check       # lint, type, test, crap, docs
 ```
 
 ## Mutation testing
