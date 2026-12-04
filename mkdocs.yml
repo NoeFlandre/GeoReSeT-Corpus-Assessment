@@ -10,8 +10,8 @@ theme:
 nav:
   - Home: index.md
   - Code quality: code-quality.md
-  - EUNIS evaluation: evaluation.md
-  - Status and handoff: status.md
+  - Evaluation: evaluation.md
+  - Status: status.md
   - Abaca helper: abaca.md
 markdown_extensions:
   - admonition
