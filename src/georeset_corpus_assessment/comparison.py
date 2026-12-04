@@ -69,6 +69,7 @@ CONFIG_FILES = (
     ("knn-predictions", f"{KNN_DIR}/predictions.parquet"),
     ("knn-neighbours", f"{KNN_DIR}/neighbours.parquet"),
     ("knn-metrics", f"{KNN_DIR}/metrics.parquet"),
+    ("knn-regions", f"{KNN_DIR}/regions.parquet"),
     ("places-predictions", f"{PLACES_DIR}/predictions.parquet"),
     ("places-metrics", f"{PLACES_DIR}/metrics.parquet"),
     ("by-source", BY_SOURCE),

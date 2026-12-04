@@ -1,6 +1,8 @@
 ---
 license: other
 pretty_name: GeoReSeT Corpus Assessment
+size_categories:
+- 1M<n<10M
 task_categories:
 - text-classification
 language:
@@ -23,6 +25,8 @@ configs:
   data_files: eunis/sentences/yes/lfm/knn/neighbours.parquet
 - config_name: eunis-sentences-yes-lfm-knn-metrics
   data_files: eunis/sentences/yes/lfm/knn/metrics.parquet
+- config_name: eunis-sentences-yes-lfm-knn-regions
+  data_files: eunis/sentences/yes/lfm/knn/regions.parquet
 - config_name: eunis-sentences-yes-lfm-places-predictions
   data_files: eunis/sentences/yes/lfm/knn_places/predictions.parquet
 - config_name: eunis-sentences-yes-lfm-places-metrics
@@ -37,6 +41,8 @@ configs:
   data_files: eunis/sentences/no/lfm/knn/neighbours.parquet
 - config_name: eunis-sentences-no-lfm-knn-metrics
   data_files: eunis/sentences/no/lfm/knn/metrics.parquet
+- config_name: eunis-sentences-no-lfm-knn-regions
+  data_files: eunis/sentences/no/lfm/knn/regions.parquet
 - config_name: eunis-sentences-no-lfm-places-predictions
   data_files: eunis/sentences/no/lfm/knn_places/predictions.parquet
 - config_name: eunis-sentences-no-lfm-places-metrics
@@ -51,6 +57,8 @@ configs:
   data_files: eunis/sentences/yes/gemma/knn/neighbours.parquet
 - config_name: eunis-sentences-yes-gemma-knn-metrics
   data_files: eunis/sentences/yes/gemma/knn/metrics.parquet
+- config_name: eunis-sentences-yes-gemma-knn-regions
+  data_files: eunis/sentences/yes/gemma/knn/regions.parquet
 - config_name: eunis-sentences-yes-gemma-places-predictions
   data_files: eunis/sentences/yes/gemma/knn_places/predictions.parquet
 - config_name: eunis-sentences-yes-gemma-places-metrics
@@ -65,6 +73,8 @@ configs:
   data_files: eunis/sentences/no/gemma/knn/neighbours.parquet
 - config_name: eunis-sentences-no-gemma-knn-metrics
   data_files: eunis/sentences/no/gemma/knn/metrics.parquet
+- config_name: eunis-sentences-no-gemma-knn-regions
+  data_files: eunis/sentences/no/gemma/knn/regions.parquet
 - config_name: eunis-sentences-no-gemma-places-predictions
   data_files: eunis/sentences/no/gemma/knn_places/predictions.parquet
 - config_name: eunis-sentences-no-gemma-places-metrics
@@ -83,6 +93,8 @@ configs:
   data_files: eunis/photos/lfm/knn/neighbours.parquet
 - config_name: eunis-photos-lfm-knn-metrics
   data_files: eunis/photos/lfm/knn/metrics.parquet
+- config_name: eunis-photos-lfm-knn-regions
+  data_files: eunis/photos/lfm/knn/regions.parquet
 ---
 
 # GeoReSeT Corpus Assessment
