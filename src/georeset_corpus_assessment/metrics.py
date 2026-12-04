@@ -108,6 +108,27 @@ def bootstrap_f1(
     )
 
 
+def bootstrap_levels(
+    legend: Legend,
+    gold: Sequence[frozenset[str]],
+    predicted: Sequence[frozenset[str]],
+) -> dict[int, tuple[Interval, Interval]]:
+    """Return the micro and macro F1 intervals at every level, as ``score_levels``.
+
+    Labels are rolled up to each level of the legend. Levels below its deepest
+    one repeat it, as their labels do, so they are not resampled again.
+    """
+    computed = {
+        level: bootstrap_f1(
+            [legend.roll_up(truth, level) for truth in gold],
+            [legend.roll_up(guess, level) for guess in predicted],
+        )
+        for level in legend.levels
+    }
+    deepest = max(computed)
+    return {level: computed[min(level, deepest)] for level in range(1, MAX_LEVEL + 1)}
+
+
 def _label_counts(
     gold: Sequence[frozenset[str]], predicted: Sequence[frozenset[str]]
 ) -> NDArray[np.float32]:

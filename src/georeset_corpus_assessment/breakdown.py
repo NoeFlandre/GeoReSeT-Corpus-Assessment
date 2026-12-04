@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from georeset_corpus_assessment.metrics import bootstrap_f1, score_levels
+from georeset_corpus_assessment.metrics import bootstrap_levels, score_levels
 from georeset_corpus_assessment.scoring import label_sets
 
 if TYPE_CHECKING:
@@ -215,26 +215,23 @@ def _by_source(
             label_sets(part["predicted"]),
         )
         scores = score_levels(legend, gold, predicted)
-        for level in legend.levels:
-            micro, macro = bootstrap_f1(
-                [legend.roll_up(labels, level) for labels in gold],
-                [legend.roll_up(labels, level) for labels in predicted],
+        intervals = bootstrap_levels(legend, gold, predicted)
+        out += [
+            (
+                method,
+                k,
+                source,
+                level,
+                part.height,
+                scores[level].micro_f1,
+                intervals[level][0].low,
+                intervals[level][0].high,
+                scores[level].macro_f1,
+                intervals[level][1].low,
+                intervals[level][1].high,
             )
-            out.append(
-                (
-                    method,
-                    k,
-                    source,
-                    level,
-                    part.height,
-                    scores[level].micro_f1,
-                    micro.low,
-                    micro.high,
-                    scores[level].macro_f1,
-                    macro.low,
-                    macro.high,
-                )
-            )
+            for level in legend.levels
+        ]
     return out
 
 

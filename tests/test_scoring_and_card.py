@@ -20,6 +20,8 @@ from georeset_corpus_assessment.publish import (
     result_files,
 )
 from georeset_corpus_assessment.scoring import (
+    F1_COLUMNS,
+    INTERVALS,
     language_scores,
     most_frequent_gold,
     score_prefixes,
@@ -255,3 +257,30 @@ def test_english_runs_have_no_language_section(legend: Legend) -> None:
     card = render(metrics, summarize(rows), legend, pool=10, sentences="matched")
     assert "English in the translated cells" in card
     assert "By source language" not in card
+
+
+def test_model_and_baseline_scores_have_intervals(legend: Legend) -> None:
+    metrics = score_prefixes(make_results(legend), legend, prefixes=(3,))
+
+    for row in metrics.iter_rows(named=True):
+        for column in F1_COLUMNS:
+            assert row[f"{column}_low"] <= row[column] <= row[f"{column}_high"]
+    assert set(INTERVALS) <= set(metrics.columns)
+
+
+def test_card_tables_show_each_score_with_its_interval(legend: Legend) -> None:
+    metrics = score_prefixes(make_results(legend), legend, prefixes=(3,))
+
+    table = results_table(metrics, 3)
+
+    assert (
+        "| 3 | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] |"
+    ) in table
+
+
+def test_scores_without_intervals_are_shown_bare(legend: Legend) -> None:
+    metrics = score_prefixes(make_results(legend), legend, prefixes=(3,))
+
+    table = results_table(metrics.drop(INTERVALS), 3)
+
+    assert "| 3 | 0.500 | 0.500 | 1.000 |" in table

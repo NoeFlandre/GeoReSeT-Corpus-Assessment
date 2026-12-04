@@ -3,6 +3,7 @@ import pytest
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.metrics import (
     bootstrap_f1,
+    bootstrap_levels,
     f1,
     score,
     score_levels,
@@ -91,3 +92,19 @@ def test_bootstrap_of_no_texts_is_zero() -> None:
     micro, macro = bootstrap_f1([], [])
 
     assert (micro.low, micro.high, macro.low, macro.high) == (0.0, 0.0, 0.0, 0.0)
+
+
+def test_bootstrap_levels_rolls_the_labels_up(legend: Legend) -> None:
+    gold = [frozenset({"MA211"}), frozenset({"URBAN"})] * 5
+    predicted = [frozenset({"MA22"}), frozenset({"URBAN"})] * 5
+
+    intervals = bootstrap_levels(legend, gold, predicted)
+
+    assert sorted(intervals) == [1, 2, 3]
+    assert intervals[1] == bootstrap_f1(
+        [legend.roll_up(labels, 1) for labels in gold],
+        [legend.roll_up(labels, 1) for labels in predicted],
+    )
+    # At level 1 both answers are right; at level 3 MA22 misses MA211.
+    assert intervals[1][0].low == 1.0
+    assert intervals[3][0].high < 1.0

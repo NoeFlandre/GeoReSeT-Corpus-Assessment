@@ -21,12 +21,14 @@ from georeset_corpus_assessment.breakdown import (
     GOLD_LABELS,
 )
 from georeset_corpus_assessment.card import (
+    INTERVAL_NOTE,
     LEGEND_RECORD,
     SENTENCES,
     WORLDCOVER_RECORD,
     columns_table,
     front_matter,
     markdown_table,
+    scored,
 )
 from georeset_corpus_assessment.embedding import MODEL_ID as EMBEDDING_MODEL
 from georeset_corpus_assessment.knn import KS, SPLIT_RESOLUTION, TEST_SHARE, VOTE_SHARE
@@ -40,6 +42,7 @@ from georeset_corpus_assessment.publish import (
     POLYGON_MAP,
     variant_prefix,
 )
+from georeset_corpus_assessment.scoring import F1_COLUMNS
 from georeset_corpus_assessment.worldcover import CLASSES as WORLDCOVER_CLASSES
 
 if TYPE_CHECKING:
@@ -212,6 +215,7 @@ Each text gets its H3 cell (resolution 5, about 250 km²). Cells take turns in a
 
 - **Micro F1** pools every answer, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones.
 - **Baseline:** always answer the most common true class of the sample. It is strong on micro F1 where one class dominates, and near zero on macro F1.
+{INTERVAL_NOTE}
 
 ### Nearest neighbours
 
@@ -294,21 +298,13 @@ def glance_table(pools: list[Variant]) -> str:
         if not members:
             continue
         best = max(members, key=lambda pool: _level_one(pool, "micro_f1"))
-        scores = (
-            _level_one(best, column)
-            for column in (
-                "micro_f1",
-                "macro_f1",
-                "baseline_micro_f1",
-                "baseline_macro_f1",
-            )
-        )
+        row = _level_one_row(best)
         rows.append(
             [
                 heading,
                 str(len(members)),
                 _pool_name(best),
-                *(f"{v:.3f}" for v in scores),
+                *(scored(row, column) for column in F1_COLUMNS),
             ]
         )
     return markdown_table(
@@ -358,7 +354,7 @@ def breakdown_section(pools: list[Variant]) -> str:
     return f"""
 ### Scores by source
 
-Micro and macro F1 at level 1 on the texts of each source alone: OpenStreetMap descriptions, websites, Wikipedia and Wikivoyage for the corpus, the photo platform for photos. These are slices of the runs above, not new samples, so their sizes differ. Each score has its 95% bootstrap interval in brackets (1,000 resamples of the slice's texts): where two sources' intervals overlap, the card does not tell them apart. † marks a slice of fewer than {SMALL_SLICE} texts, its scores in italics: read them as indicative only. The sources also differ in the places they describe, so a score gap can come from easier gold classes rather than better text: `Gold classes` gives each source's most frequent level-1 classes in the model's sample, with their share of class occurrences. Nearest neighbours are at the k of the table above, on their own test set. Every level and k is in each folder's `breakdown/by_source.parquet`, and every class of every source in `breakdown/gold_labels.parquet`.
+Micro and macro F1 at level 1 on the texts of each source alone: OpenStreetMap descriptions, websites, Wikipedia and Wikivoyage for the corpus, the photo platform for photos. These are slices of the runs above, not new samples, so their sizes differ, and each interval is drawn from the slice's own texts: where two sources' intervals overlap, the card does not tell them apart. † marks a slice of fewer than {SMALL_SLICE} texts, its scores in italics: read them as indicative only. The sources also differ in the places they describe, so a score gap can come from easier gold classes rather than better text: `Gold classes` gives each source's most frequent level-1 classes in the model's sample, with their share of class occurrences. Nearest neighbours are at the k of the table above, on their own test set. Every level and k is in each folder's `breakdown/by_source.parquet`, and every class of every source in `breakdown/gold_labels.parquet`.
 
 {by_source}
 
@@ -389,12 +385,12 @@ def source_table(pools: list[Variant]) -> str:
             "Pool",
             "Source",
             "Texts",
-            "Micro F1 [95% CI]",
-            "Macro F1 [95% CI]",
+            "Micro F1",
+            "Macro F1",
             "Gold classes",
             "Neighbour texts",
-            "Neighbour micro F1 [95% CI]",
-            "Neighbour macro F1 [95% CI]",
+            "Neighbour micro F1",
+            "Neighbour macro F1",
         ],
         rows,
     )
@@ -431,12 +427,8 @@ def _slice(row: dict[str, Any] | None) -> list[str]:
     """Return a slice's size and its two scores, small slices marked."""
     if row is None:
         return [_NONE] * 3
-    small = row["texts"] < SMALL_SLICE
-    scores = [
-        f"{row[name]:.3f} [{row[f'{name}_low']:.3f}, {row[f'{name}_high']:.3f}]"
-        for name in ("micro_f1", "macro_f1")
-    ]
-    if small:
+    scores = [scored(row, column) for column in ("micro_f1", "macro_f1")]
+    if row["texts"] < SMALL_SLICE:
         return [f"{row['texts']:,} †", *(f"_{score}_" for score in scores)]
     return [f"{row['texts']:,}", *scores]
 
@@ -528,7 +520,7 @@ def relevance_section(pools: list[Variant]) -> str:
     return f"""
 ### Does the land-use label matter?
 
-F1 at level 1 of the same model on the sentences a labeller marked as describing land use (`yes`), and on the others (`no`). A positive difference means the label picks sentences that say more about the land.
+F1 at level 1 of the same model on the sentences a labeller marked as describing land use (`yes`), and on the others (`no`). A positive difference means the label picks sentences that say more about the land. The difference is clear only where the two intervals do not overlap.
 
 {table}
 """
@@ -542,9 +534,14 @@ def _by_landuse(pools: list[Variant], labelling_round: str) -> dict[str, Variant
 
 def _relevance_row(heading: str, name: str, yes: Variant, no: Variant) -> list[str]:
     cells = [heading, name]
+    yes_row, no_row = _level_one_row(yes), _level_one_row(no)
     for column in ("micro_f1", "macro_f1"):
-        yes_f1, no_f1 = _level_one(yes, column), _level_one(no, column)
-        cells += [f"{yes_f1:.3f}", f"{no_f1:.3f}", f"{yes_f1 - no_f1:+.3f}"]
+        difference = yes_row[column] - no_row[column]
+        cells += [
+            scored(yes_row, column),
+            scored(no_row, column),
+            f"{difference:+.3f}",
+        ]
     return cells
 
 
@@ -654,8 +651,9 @@ def _at_k(metrics: pl.DataFrame, k: int) -> pl.DataFrame:
 
 
 def _scores(frame: pl.DataFrame, prefix: str, levels: tuple[int, ...]) -> list[str]:
+    rows = {row["level"]: row for row in frame.to_dicts()}
     return [
-        f"{_value(frame, f'{prefix}{metric}_f1', level):.3f}"
+        scored(rows[level], f"{prefix}{metric}_f1")
         for metric in _METRICS
         for level in levels
     ]
@@ -763,12 +761,13 @@ def _pool_name(pool: Variant) -> str:
 
 
 def _level_one(pool: Variant, column: str) -> float:
-    return _value(_full_run(pool.metrics), column, 1)
+    return float(_level_one_row(pool)[column])
+
+
+def _level_one_row(pool: Variant) -> dict[str, Any]:
+    full = _full_run(pool.metrics)
+    return full.filter(pl.col("level") == 1).to_dicts()[0]
 
 
 def _full_run(metrics: pl.DataFrame) -> pl.DataFrame:
     return metrics.filter(pl.col("prefix") == metrics["prefix"].max())
-
-
-def _value(frame: pl.DataFrame, column: str, level: int) -> float:
-    return float(frame.filter(pl.col("level") == level)[column][0])

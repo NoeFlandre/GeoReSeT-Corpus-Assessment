@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from georeset_corpus_assessment import settings
-from georeset_corpus_assessment.card import LANGUAGES, markdown_table
+from georeset_corpus_assessment.card import LANGUAGES, markdown_table, scored
 from georeset_corpus_assessment.comparison import (
     configs_for,
     results_table,
@@ -108,14 +108,14 @@ def _comparison(run: Variant, members: list[Variant]) -> str:
     labeller = settings.LABELLER_NAMES[run.labelling_round]
     return (
         f"in the {labeller} pool, translated sentences reach micro F1 "
-        f"{_level_one(run):.3f} at level 1, English sentences of the same cells "
-        f"{_level_one(matched):.3f}"
+        f"{_level_one(run)} at level 1, English sentences of the same cells "
+        f"{_level_one(matched)}"
     )
 
 
-def _level_one(run: Variant) -> float:
+def _level_one(run: Variant) -> str:
     full = run.metrics.filter(pl.col("prefix") == run.metrics["prefix"].max())
-    return float(full.filter(pl.col("level") == 1)["micro_f1"][0])
+    return scored(full.filter(pl.col("level") == 1).row(0, named=True), "micro_f1")
 
 
 def language_table(tables: Sequence[tuple[Variant, pl.DataFrame]]) -> str:
@@ -142,7 +142,7 @@ def _cell(scores: pl.DataFrame, language: str) -> str:
         return "n/a"
     first = row.row(0, named=True)
     return (
-        f"{first['micro_f1']:.3f} / {first['macro_f1']:.3f} "
+        f"{scored(first, 'micro_f1')} / {scored(first, 'macro_f1')} "
         f"({first['sentences']:,} sentences)"
     )
 

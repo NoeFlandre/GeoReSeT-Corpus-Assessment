@@ -14,12 +14,16 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from georeset_corpus_assessment.metrics import score_levels
+from georeset_corpus_assessment.metrics import bootstrap_levels, score_levels
 
 if TYPE_CHECKING:
     from georeset_corpus_assessment.legend import Legend
+    from georeset_corpus_assessment.metrics import Interval
 
 PREFIXES = (1_000, 10_000, 100_000)
+# Each F1 column has its 95% bootstrap interval in ``<column>_low`` and ``_high``.
+F1_COLUMNS = ("micro_f1", "macro_f1", "baseline_micro_f1", "baseline_macro_f1")
+INTERVALS = tuple(f"{column}_{end}" for column in F1_COLUMNS for end in ("low", "high"))
 # Translated runs are also scored per source language, for the most common ones.
 TOP_LANGUAGES = 8
 
@@ -82,23 +86,44 @@ def _score_subset(
 def score_rows(
     rows: pl.DataFrame, legend: Legend, baseline: str
 ) -> list[dict[str, object]]:
-    """Score ``predicted`` and the one-class baseline against the gold, per level."""
+    """Score ``predicted`` and the one-class baseline against the gold, per level.
+
+    Every F1 comes with its 95% bootstrap interval (see ``metrics.bootstrap_f1``).
+    """
     gold = label_sets(rows["gold_identifiers"])
-    model = score_levels(legend, gold, label_sets(rows["predicted"]))
-    guess = score_levels(legend, gold, [frozenset({baseline})] * rows.height)
+    predicted = label_sets(rows["predicted"])
+    guesses = [frozenset({baseline})] * rows.height
+    model, guess = (
+        score_levels(legend, gold, predicted),
+        score_levels(legend, gold, guesses),
+    )
+    model_ci = bootstrap_levels(legend, gold, predicted)
+    guess_ci = bootstrap_levels(legend, gold, guesses)
     return [
         {
             "sentences": rows.height,
             "level": level,
-            "micro_f1": scores.micro_f1,
-            "macro_f1": scores.macro_f1,
-            "baseline_micro_f1": guess[level].micro_f1,
-            "baseline_macro_f1": guess[level].macro_f1,
+            **_with_interval("micro_f1", scores.micro_f1, model_ci[level][0]),
+            **_with_interval("macro_f1", scores.macro_f1, model_ci[level][1]),
+            **_with_interval(
+                "baseline_micro_f1", guess[level].micro_f1, guess_ci[level][0]
+            ),
+            **_with_interval(
+                "baseline_macro_f1", guess[level].macro_f1, guess_ci[level][1]
+            ),
             "baseline": baseline,
             "labels": scores.labels,
         }
         for level, scores in model.items()
     ]
+
+
+def _with_interval(column: str, value: float, interval: Interval) -> dict[str, float]:
+    return {
+        column: value,
+        f"{column}_low": interval.low,
+        f"{column}_high": interval.high,
+    }
 
 
 def summarize(results: pl.DataFrame) -> Summary:
