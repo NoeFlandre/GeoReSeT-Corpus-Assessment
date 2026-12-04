@@ -387,3 +387,17 @@ def test_breakdown_tables_are_dataset_configs(legend: Legend) -> None:
         "- config_name: eunis-sentences-yes-lfm-gold-labels\n"
         "  data_files: eunis/sentences/yes/lfm/breakdown/gold_labels.parquet\n"
     ) in text
+
+
+def test_at_a_glance_leaves_out_the_matched_control_pools(legend: Legend) -> None:
+    yes = make_variant(legend, "yes", 10)
+    matched = replace(
+        make_variant(legend, "yes", 10, labelling_round="gemma4-e4b-p2fb4856"),
+        sentences="matched",
+        metrics=yes.metrics.with_columns(micro_f1=pl.lit(0.9)),
+    )
+
+    glance = render_comparison([yes, matched]).split("## At a glance")[1]
+
+    row = glance.split("| EUNIS habitats, corpus sentences | ")[1].split("\n")[0]
+    assert row.startswith("1 | LFM2.5-2.6B, describes land use |")

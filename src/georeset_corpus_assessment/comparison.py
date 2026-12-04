@@ -294,10 +294,14 @@ def _captioners() -> str:
 
 
 def glance_table(pools: list[Variant]) -> str:
-    """Return one row per eval: how many pools, the best one, its scores, baseline."""
+    """Return one row per eval: how many pools, the best one, its scores, baseline.
+
+    The matched English pools are controls for the translated runs, not part of
+    the corpus: they are left out here and shown with the translated runs only.
+    """
     rows = []
     for task, unit, heading in EVALS:
-        members = _members(pools, task, unit)
+        members = _corpus_members(pools, task, unit)
         if not members:
             continue
         best = max(members, key=lambda pool: _level_one(pool, "micro_f1"))
@@ -590,6 +594,11 @@ def pending_section(pending: Sequence[str]) -> str:
         return ""
     items = "\n".join(f"- {line}" for line in pending)
     return f"\n## Pending\n\nRuns that are not published yet. This card is updated as they land.\n\n{items}\n"
+
+
+def _corpus_members(pools: list[Variant], task: str, unit: str) -> list[Variant]:
+    """Return an eval's pools without the matched English controls."""
+    return [pool for pool in _members(pools, task, unit) if pool.sentences != "matched"]
 
 
 def _members(pools: list[Variant], task: str, unit: str) -> list[Variant]:
