@@ -1,9 +1,18 @@
-# EUNIS evaluation with Qwen3.5-9B
+# Evaluation with Qwen3.5-9B
 
-The model reads one sentence and names the finest-level EUNIS classes of the
-polygon it describes. Results roll up to coarser levels. Everything runs on
-Grid'5000; the laptop only edits code, deploys with rsync and uses ssh. Checks run
-on abaca too (`scripts/g5k/check.sh`).
+The model reads one text, a corpus sentence or a photo caption, and names the land classes of the place it
+describes. Two maps give the truth: the EUNIS habitat map, whose finest-level answers roll up to coarser levels,
+and ESA WorldCover 2021 (one level). Everything runs on Grid'5000; checks run there too (`scripts/g5k/check.sh`).
+
+The pipeline below is written for the EUNIS corpus pools. The other pools differ only in how the pool is built:
+
+| Pool | Built by | Truth |
+|---|---|---|
+| EUNIS, corpus sentences (`yes`, `no`) | `prepare` | the EUNIS shares of the sentence's polygon, every class at 0.1 or more |
+| EUNIS, translated and matched English | `prepare-translated` | the same |
+| WorldCover, corpus sentences | `prepare-worldcover` | the WorldCover shares of the polygon, every class at 0.1 or more, read through a VRT on ESA's public bucket |
+| EUNIS, photo captions | `prepare-photos`, then `photo-root` per captioner | the EUNIS pixel under the photo |
+| WorldCover, photo captions | `prepare-photos-worldcover`, then `photo-root` | the WorldCover pixel under the photo |
 
 ## Pipeline
 
