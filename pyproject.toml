@@ -1,6 +1,6 @@
 [project]
 name = "georeset-corpus-assessment"
-version = "0.1.0"
+version = "1.0.0"
 description = "EUNIS habitat evaluation of the GeoReSeT corpus with an LLM."
 readme = "README.md"
 license = "MIT"

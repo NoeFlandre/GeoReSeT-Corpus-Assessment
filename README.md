@@ -1,6 +1,7 @@
 # GeoReSeT Corpus Assessment
 
 [![CI](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment/actions/workflows/ci.yml?query=branch%3Amain)
+[![Release](https://img.shields.io/github/v/release/NoeFlandre/GeoReSeT-Corpus-Assessment)](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment/releases)
 [![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-Corpus-Assessment?color=blue)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
 [![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--Corpus--Assessment-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)
