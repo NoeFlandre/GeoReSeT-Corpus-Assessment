@@ -58,12 +58,12 @@ from georeset_corpus_assessment.engine import max_num_seqs
 from georeset_corpus_assessment.g5k import CommandError, Grid, home_relative
 from georeset_corpus_assessment.hub import with_backoff
 from georeset_corpus_assessment.knn import (
-    read_vectors,
     TEST_SHARE,
     Sets,
     build_sets,
     choose_test_area,
     fill_by_text,
+    read_vectors,
     run_knn,
     vectors_by_key,
     with_parent,

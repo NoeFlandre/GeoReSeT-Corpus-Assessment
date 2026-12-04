@@ -1,5 +1,7 @@
 import h3
 import numpy as np
+from pathlib import Path
+
 import polars as pl
 import pytest
 

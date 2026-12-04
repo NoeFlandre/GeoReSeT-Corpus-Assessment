@@ -24,9 +24,8 @@ from georeset_corpus_assessment.sampling import stable_key
 from georeset_corpus_assessment.scoring import most_frequent_gold, score_rows
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from collections.abc import Iterable, Sequence
+    from pathlib import Path
 
     from georeset_corpus_assessment.legend import Legend
 
@@ -81,7 +80,8 @@ def vector_files(root: Path) -> list[Path]:
 
 def read_vectors(root: Path) -> pl.DataFrame:
     """Return every vector of a root as one table, from the merged file or the shards."""
-    return pl.concat([pl.read_parquet(p) for p in vector_files(root)], how="vertical")
+    files = vector_files(root)
+    return pl.concat([pl.read_parquet(p) for p in files], how="vertical")
 
 
 def vectors_by_key(keys: pl.DataFrame, stored: pl.DataFrame) -> pl.DataFrame:
