@@ -78,9 +78,9 @@ on abaca too (`scripts/g5k/check.sh`).
    F1 per tenth) and commits it with the tables, refused if the dataset moved
    meanwhile. It runs on any machine with a few GB of memory: one download of the
    scores (about 1.3 GB) and of the photo answers. Then
-   `georeset-assess landscape-cards --snapshot <dir>` adds a "Landscape score"
-   section (each third's scores and class mix) to each photo pool's card, and
-   `refresh-card` adds the chart and a one-line takeaway to the root card.
+   `refresh-card` adds the chart and a one-line takeaway to the root card, and a
+   "Landscape score" section (each third's scores and class mix) to each photo
+   pool's card.
 6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):
    every map of every folder is drawn by one function (`worldmap.plot`), in one
    design: a dark plate carrée frame with the 2:1 shape of the world, the title

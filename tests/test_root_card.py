@@ -20,7 +20,12 @@ from georeset_corpus_assessment.landscape import (
     write_landscape,
 )
 from georeset_corpus_assessment.legend import Legend
-from georeset_corpus_assessment.root_card import SMALL_FILES, hub_variant, refresh_card
+from georeset_corpus_assessment.root_card import (
+    SMALL_FILES,
+    folder_card,
+    hub_variant,
+    refresh_card,
+)
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
 from support import knn_results, make_results, place_results
 
@@ -205,3 +210,18 @@ def test_a_hub_folder_reads_back_its_landscape_tables(
     assert pool.landscape is not None
     assert f"*/{LANDSCAPE_SCORES}" in SMALL_FILES
     assert f"*/{LANDSCAPE_GOLD}" in SMALL_FILES
+
+
+def test_a_photo_folder_card_gets_its_landscape_section(
+    tmp_path: Path, legend: Legend
+) -> None:
+    folder = tmp_path / "photos"
+    write_folder(folder, legend, places=False)
+    assert "## Landscape score" not in folder_card(hub_variant(folder), folder, "")
+    rows = make_results(legend)
+    scores = rows.select("id", score=pl.lit(0.5))
+    write_landscape(folder, landscape(rows, None, scores, legend))
+
+    card = folder_card(hub_variant(folder), folder, "")
+
+    assert card.index("## Landscape score") < card.index("## Files")
