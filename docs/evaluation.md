@@ -81,15 +81,22 @@ The pipeline below is written for the EUNIS corpus pools. The other pools differ
    dataset, `google/siglip2-base-patch16-224`, read at
    `settings.PHOTO_SCORES_REVISION`). Each pool's sample is ranked by score and cut
    into thirds and tenths of equal size; each part is scored like a source slice
-   (micro and macro F1 with 95% intervals, model and neighbours at every k) into
-   `landscape/metrics.parquet`, with its class mix, not reweighted, in
-   `landscape/gold_labels.parquet`. The command draws `assets/landscape.png` (micro
-   F1 per tenth) and commits it with the tables, refused if the dataset moved
-   meanwhile. It runs on any machine with a few GB of memory: one download of the
-   scores (about 1.3 GB) and of the photo answers. Then
-   `refresh-card` adds the chart and a one-line takeaway to the root card, and a
-   "Landscape score" section (each third's scores and class mix) to each photo
-   pool's card.
+   (micro and macro F1 with 95% intervals, model and neighbours at every k), beside a
+   `majority` baseline that gives every photo of a part its most frequent true class
+   (level 1), into `landscape/metrics.parquet`. The class mix of each part, not
+   reweighted, goes to `landscape/gold_labels.parquet`, and the model's precision,
+   recall and F1 on each true class of each part to `landscape/classes.parquet`, so a
+   class can be followed across the parts with the mix held out. The command draws
+   `assets/landscape.png` (micro and macro F1 per tenth, with the baseline) and
+   `assets/landscape_classes.png` (F1 of each frequent class per tenth), picks three
+   open-licensed photos of each tenth from a few whole shards of the photo dataset
+   (`assets/landscape_examples.jpg`, credited in `assets/landscape_examples.csv`),
+   and commits it all at once, refused if the dataset moved meanwhile. It runs on
+   any machine with a few GB of memory: one download of the scores (about 1.3 GB),
+   of six photo shards and of the photo answers. Then `refresh-card` folds the
+   charts, the examples and a computed conclusion under "More results" on the root
+   card, and adds a "Landscape score" section (each third's scores and class mix) to
+   each photo pool's card.
    `georeset-assess shared --snapshot <dir>` scores each LFM and Gemma sentence
    pool of an eval and kind (`yes`, `no`, translated, matched) again on the
    sentences both samples hold: each round's pool gives it its own sample, so

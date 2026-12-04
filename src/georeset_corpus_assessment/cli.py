@@ -20,8 +20,9 @@
   them or hold an older layout, in one commit (CPU job).
 - ``rescore``: add the bootstrap intervals to the score tables and cards of the
   published pools that lack them, from their own answers, in one commit (CPU job).
-- ``landscape``: score the photo evals per landscape-score bin, draw their chart and
-  publish both, in one commit (CPU job).
+- ``landscape``: score the photo evals per landscape-score bin, per class and against
+  a majority baseline, draw their charts and example photos, and publish them all in
+  one commit (CPU job).
 - ``shared``: score each LFM and Gemma sentence pool again on the sentences both
   samples hold, and publish the scores, in one commit (CPU job).
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
@@ -87,7 +88,13 @@ from georeset_corpus_assessment.landscape import (
     photo_scores,
     write_landscape,
 )
-from georeset_corpus_assessment.landscape_figure import render_landscape_figure
+from georeset_corpus_assessment.landscape_examples import (
+    EXAMPLE_SHARDS,
+    pick_examples,
+    render_examples,
+    tenth_ranges,
+)
+from georeset_corpus_assessment.landscape_figure import render_landscape_figures
 from georeset_corpus_assessment.legend import Legend, load_legend
 from georeset_corpus_assessment.photos import (
     CAPTIONERS,
@@ -1245,21 +1252,51 @@ PHOTO_POOL_FILES = (
 
 
 def _landscape(args: argparse.Namespace) -> None:  # pragma: no cover
-    # One download of the photo pools and of the scores, then one commit.
+    # One download of the photo pools, one of the scores and example shards, then
+    # one commit.
     head = _snapshot(
         args.snapshot,
         [f"{name}/{path}" for name in PHOTO_POOLS for path in PHOTO_POOL_FILES],
     )
-    scores = _photo_scores(args.scores, args.snapshot)
-    legends = _legends(args.snapshot)
-    written = _write_landscapes(args.snapshot, scores, legends)
+    examples = _example_photos(args.scores)
+    pool_ids = pl.concat(
+        pl.read_parquet(args.snapshot / name / PREDICTIONS, columns=["id"])["id"]
+        for name in PHOTO_POOLS
+    )
+    scores = _photo_scores(args.scores, pl.concat([pool_ids, examples["id"]]).unique())
+    written = _write_landscapes(args.snapshot, scores, _legends(args.snapshot))
     pools = [hub_variant(args.snapshot / name, name) for name in PHOTO_POOLS]
-    written.append(render_landscape_figure(pools, args.snapshot))
+    written += render_landscape_figures(pools, args.snapshot)
+    photos = examples.join(scores, on="id")
+    picks = pick_examples(photos.drop("image", "id"), tenth_ranges(pools[0]))
+    images = dict(zip(photos["id"], photos["image"].struct.field("bytes"), strict=True))
+    written += render_examples(picks, images, args.snapshot)
     _commit(
         _uploads(written, args.snapshot),
-        "Score the photo evals per landscape-score bin",
+        "Score the photo evals per landscape-score bin, per class and to a baseline",
         parent=head,
     )
+
+
+def _example_photos(folder: Path) -> pl.DataFrame:  # pragma: no cover
+    """Download the scores and the example shards once; return the shards' photos."""
+    with_backoff(
+        lambda: snapshot_download(
+            settings.PHOTO_DATASET,
+            repo_type="dataset",
+            revision=settings.PHOTO_SCORES_REVISION,
+            allow_patterns=["scores/*", *(f"data/{shard}" for shard in EXAMPLE_SHARDS)],
+            local_dir=folder,
+            max_workers=4,
+        )
+    )
+    return pl.concat(
+        pl.read_parquet(
+            folder / "data" / shard,
+            columns=["platform", "photo_id", "license", "image"],
+        )
+        for shard in EXAMPLE_SHARDS
+    ).with_columns(id=pl.concat_str(["platform", "photo_id"], separator="/"))
 
 
 def _uploads(paths: list[Path], snapshot: Path) -> list[CommitOperationAdd]:
@@ -1335,25 +1372,11 @@ def _write_shared_pair(
     ]
 
 
-def _photo_scores(folder: Path, snapshot: Path) -> pl.DataFrame:  # pragma: no cover
-    """Download the photos' landscape scores once; keep those of the photo pools.
+def _photo_scores(folder: Path, ids: pl.Series) -> pl.DataFrame:  # pragma: no cover
+    """Return the landscape scores of ``ids`` from the downloaded ``scores/``.
 
     The scores cover about 80 million photos, so each shard is cut down as it is read.
     """
-    ids = pl.concat(
-        pl.read_parquet(snapshot / name / PREDICTIONS, columns=["id"])["id"]
-        for name in PHOTO_POOLS
-    ).unique()
-    with_backoff(
-        lambda: snapshot_download(
-            settings.PHOTO_DATASET,
-            repo_type="dataset",
-            revision=settings.PHOTO_SCORES_REVISION,
-            allow_patterns=["scores/*"],
-            local_dir=folder,
-            max_workers=4,
-        )
-    )
     return pl.concat(
         photo_scores(
             pl.read_parquet(path, columns=["platform", "photo_id", "score_landscape"])

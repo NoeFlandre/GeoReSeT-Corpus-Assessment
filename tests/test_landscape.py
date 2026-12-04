@@ -7,12 +7,17 @@ import polars as pl
 import pytest
 
 from georeset_corpus_assessment.landscape import (
+    LANDSCAPE_CLASSES,
     LANDSCAPE_GOLD,
     LANDSCAPE_SCORES,
+    class_f1,
     landscape,
     photo_scores,
     read_landscape,
     score_bins,
+    shrinking_class,
+    third_change,
+    third_micro_f1,
     write_landscape,
 )
 from georeset_corpus_assessment.legend import Legend
@@ -142,11 +147,73 @@ def test_tables_read_back_from_their_folder(tmp_path: Path, legend: Legend) -> N
     written = write_landscape(tmp_path, tables)
     read = read_landscape(tmp_path)
 
-    assert written == [tmp_path / LANDSCAPE_SCORES, tmp_path / LANDSCAPE_GOLD]
+    assert written == [
+        tmp_path / LANDSCAPE_SCORES,
+        tmp_path / LANDSCAPE_GOLD,
+        tmp_path / LANDSCAPE_CLASSES,
+    ]
     assert read is not None
     assert read.scores.equals(tables.scores)
     assert read.gold.equals(tables.gold)
+    assert read.classes.equals(tables.classes)
 
 
 def test_a_folder_without_tables_has_no_landscape(tmp_path: Path) -> None:
     assert read_landscape(tmp_path) is None
+
+
+def test_each_bin_has_a_majority_class_baseline_at_level_one(legend: Legend) -> None:
+    tables = landscape(model_rows(), None, SCORES, legend)
+
+    baseline = rows(tables.scores, binning="tercile", method="majority")
+    # The middle third ties URBAN and MA2: the first identifier, MA2, is answered.
+    assert [(row["bin"], row["level"], row["k"]) for row in baseline] == [
+        (1, 1, None),
+        (2, 1, None),
+        (3, 1, None),
+    ]
+    assert [row["micro_f1"] for row in baseline] == pytest.approx([1.0, 0.5, 1.0])
+
+
+def test_each_class_is_scored_in_each_bin(legend: Legend) -> None:
+    tables = landscape(model_rows(), knn_rows(), SCORES, legend)
+
+    middle = rows(tables.classes, binning="tercile", bin=2, level=1)
+    assert [
+        (row["identifier"], row["photos"], row["precision"], row["recall"])
+        for row in middle
+    ] == [("MA2", 1, 0.5, 1.0), ("URBAN", 1, 0.0, 0.0)]
+    assert [row["f1"] for row in middle] == pytest.approx([2 / 3, 0.0])
+    assert middle[0]["name"] == legend.name_of("MA2")
+
+
+def test_a_map_class_is_named_by_its_prompt_description(legend: Legend) -> None:
+    tables = landscape(model_rows(), None, SCORES, legend)
+
+    urban = rows(tables.classes, binning="tercile", bin=1, level=1)
+    assert urban[0]["name"] == "Built-up areas: towns, villages, industry, roads"
+
+
+def test_a_class_missing_from_an_end_third_has_no_change(legend: Legend) -> None:
+    tables = landscape(model_rows(), None, SCORES, legend)
+
+    # MA2 is never true in the bottom third, nor URBAN in the top one.
+    assert third_change(tables, "MA2") is None
+    assert third_change(tables, "URBAN") is None
+
+
+def test_the_class_losing_most_photos_to_the_top_third_is_found(
+    legend: Legend,
+) -> None:
+    tables = landscape(model_rows(), None, SCORES, legend)
+
+    assert shrinking_class(tables) == ("URBAN", 2, 0)
+
+
+def test_a_class_and_a_whole_third_have_their_f1(legend: Legend) -> None:
+    tables = landscape(model_rows(), None, SCORES, legend)
+
+    # The middle third: one MA2 hit, one URBAN miss, MA2 answered for both.
+    assert class_f1(tables, "MA2", 2) == pytest.approx(2 / 3)
+    assert class_f1(tables, "URBAN", 2) == 0.0
+    assert third_micro_f1(tables, 2) == pytest.approx(0.5)

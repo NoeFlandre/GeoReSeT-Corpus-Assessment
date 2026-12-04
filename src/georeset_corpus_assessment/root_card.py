@@ -38,6 +38,7 @@ from georeset_corpus_assessment.comparison import (
 )
 from georeset_corpus_assessment.hub import with_backoff
 from georeset_corpus_assessment.landscape import (
+    LANDSCAPE_CLASSES,
     LANDSCAPE_GOLD,
     LANDSCAPE_SCORES,
     read_landscape,
@@ -95,6 +96,7 @@ SMALL_FILES = [
     f"*/{LANGUAGES}",
     f"*/{LANDSCAPE_SCORES}",
     f"*/{LANDSCAPE_GOLD}",
+    f"*/{LANDSCAPE_CLASSES}",
     f"*/{SHARED_SCORES}",
 ]
 # Sections of the earlier, longer root card: a refresh drops them, not keeps them.
