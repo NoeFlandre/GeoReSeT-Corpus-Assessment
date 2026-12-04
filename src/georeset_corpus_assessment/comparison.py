@@ -36,11 +36,22 @@ from georeset_corpus_assessment.card import (
 from georeset_corpus_assessment.embedding import MODEL_ID as EMBEDDING_MODEL
 from georeset_corpus_assessment.knn import KS, SPLIT_RESOLUTION, TEST_SHARE, VOTE_SHARE
 from georeset_corpus_assessment.landscape import (
+    EXAMPLES_CREDITS,
+    EXAMPLES_FIGURE,
+    LANDSCAPE_CLASSES,
+    LANDSCAPE_CLASSES_FIGURE,
     LANDSCAPE_DIR,
     LANDSCAPE_FIGURE,
     LANDSCAPE_GOLD,
     LANDSCAPE_SCORES,
     SCORE_MODEL,
+    class_f1,
+    class_name,
+    frequent_classes,
+    shrinking_class,
+    tenth_change,
+    third_change,
+    third_micro_f1,
 )
 from georeset_corpus_assessment.metrics import RESAMPLES
 from georeset_corpus_assessment.photos import CAPTIONERS
@@ -75,6 +86,7 @@ CONFIG_FILES = (
     ("gold-labels", GOLD_LABELS),
     ("landscape-metrics", LANDSCAPE_SCORES),
     ("landscape-gold-labels", LANDSCAPE_GOLD),
+    ("landscape-classes", LANDSCAPE_CLASSES),
     ("shared-metrics", SHARED_SCORES),
 )
 # Levels each task is scored at: EUNIS is a three-level tree, WorldCover is flat.
@@ -150,7 +162,7 @@ F1 at level 1 (0 to 1, higher is better) of the best pool of each eval, with 95%
 {headline_table(pools)}
 
 {takeaways(pools)}
-{landscape_section(pools)}
+
 ## Use it
 
 ```python
@@ -234,6 +246,7 @@ def _more_results(pools: list[Variant]) -> str:
         ("Every pool and method, at every level", results_section(pools)),
         ("Does the land-use label matter?", relevance_section(pools)),
         ("LFM and Gemma on the same sentences", shared_section(pools)),
+        ("Does a photo that shows more of the land help?", landscape_section(pools)),
         ("Scores by source and gold classes", breakdown_section(pools)),
         ("The folders", folders_table(pools)),
         ("Maps", maps_section(pools)),
@@ -443,29 +456,156 @@ How often each level-1 class is the truth in each pool's whole sample: share of 
 THIRDS = ("bottom", "middle", "top")
 
 
+type LandscapeEval = tuple[str, list[tuple[Variant, Landscape]]]
+# The frequent classes followed per eval, in the class chart and the conclusion.
+FOLLOWED_CLASSES = 6
+# A class's F1 change between the bottom and top thirds this small reads as flat.
+FLAT = 0.03
+
+
+def landscape_evals(pools: list[Variant]) -> list[LandscapeEval]:
+    """Return each photo eval that has landscape tables, with its pools, in card order."""
+    by_eval: dict[tuple[str, str], list[tuple[Variant, Landscape]]] = {}
+    for pool in pools:
+        if pool.landscape is not None:
+            by_eval.setdefault((pool.task, pool.unit), []).append(
+                (pool, pool.landscape)
+            )
+    return [
+        (heading, by_eval[task, unit])
+        for task, unit, heading in EVALS
+        if (task, unit) in by_eval
+    ]
+
+
+def short_heading(heading: str) -> str:
+    """Return an eval heading's map, as ``EUNIS habitats``."""
+    return heading.split(",", maxsplit=1)[0]
+
+
+def eval_changes(evals: list[LandscapeEval]) -> str:
+    """Say each eval's mean micro F1 change from the bottom tenth to the top one."""
+    return " and ".join(
+        f"{sum(tenth_change(tables) for _, tables in members) / len(members):+.2f}"
+        f" on {short_heading(heading)}"
+        for heading, members in evals
+    )
+
+
 def landscape_section(pools: list[Variant]) -> str:
-    """Return the chart of photo scores per landscape-score tenth, or nothing.
-
-    One line gives the gap between the top and the bottom third; each photo pool's
-    own card has the table, with each third's class mix.
-    """
-    shown = [pool.landscape for pool in pools if pool.landscape is not None]
-    if not shown:
+    """Return the landscape-score charts, example photos and conclusion, or nothing."""
+    evals = landscape_evals(pools)
+    if not evals:
         return ""
-    gaps = [_third_gap(tables) for tables in shown]
-    return f"""
-### Scores by landscape score
+    return f"""### Scores by landscape score
 
-Does a caption say more about the land when its photo shows the land? Photos are ranked by their [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}) landscape score: from the third with the lowest scores to the third with the highest, language-model micro F1 at level 1 moves by {min(gaps):+.3f} to {max(gaps):+.3f} across the {len(shown)} photo pools. The thirds are not reweighted, and their classes differ (more built-up land at the bottom, more vegetation at the top): each photo folder's card gives the table and each third's class mix.
+Does a caption say more about the land when its photo shows the land? Each photo has a landscape score from [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}): high for open views of the land, low for close-ups, people, text and maps. Each photo pool's sample is ranked by it and cut into tenths of equal size, each scored on its own (level 1, 95% intervals) and not reweighted to one class mix.
 
-![Micro F1 at level 1 of each tenth of the photos, from the lowest landscape scores to the highest, per eval, captioner and method.]({LANDSCAPE_FIGURE})
+![Example photos of each tenth, from the lowest landscape scores to the highest.]({EXAMPLES_FIGURE})
+
+![Micro and macro F1 of the language model per tenth, per eval and captioner, beside a baseline that answers each tenth's most frequent class.]({LANDSCAPE_FIGURE})
+
+![F1 of each frequent true class per tenth, per eval and captioner.]({LANDSCAPE_CLASSES_FIGURE})
+
+{landscape_conclusion(evals)}
+
+Each photo folder's card gives its scores and class mix per third; every tenth, level and class is in its `{LANDSCAPE_DIR}/` tables, and the example photos are credited in [`{EXAMPLES_CREDITS}`]({EXAMPLES_CREDITS}).
 """
 
 
-def _third_gap(tables: Landscape) -> float:
-    """Return the model's level-1 micro F1 in the top third minus the bottom one."""
-    thirds = _thirds(tables).filter(pl.col("method") == "model").sort("bin")
-    return thirds["micro_f1"][-1] - thirds["micro_f1"][0]
+def landscape_conclusion(evals: list[LandscapeEval]) -> str:
+    """Sum up the charts: the overall change, each class's trend, the mix shift."""
+    return (
+        "**In short:** from the lowest to the highest tenth, micro F1 changes by "
+        f"{eval_changes(evals)}. Within one class, from the bottom to the top third, "
+        f"F1 {_trend_clauses(_class_trends(evals))}. Meanwhile the class mix shifts: "
+        f"{_shifts(evals)}.{_verdict(evals)}"
+    )
+
+
+def _class_trends(evals: list[LandscapeEval]) -> dict[str, float]:
+    """Return each eval's frequent classes, by name, with their mean third change."""
+    return {
+        class_name(members[0][1], identifier): _mean_third_change(members, identifier)
+        for _, members in evals
+        for identifier in frequent_classes(members[0][1], FOLLOWED_CLASSES)
+    }
+
+
+def _trend_clauses(trends: dict[str, float]) -> str:
+    """Say which classes rise, stay flat (within ``FLAT``) and fall."""
+    groups: dict[str, list[str]] = {"rises": [], "stays flat": [], "falls": []}
+    for name, change in trends.items():
+        groups[_trend(change)].append(name)
+    return "; ".join(
+        f"{verb} for {', '.join(names)}" for verb, names in groups.items() if names
+    )
+
+
+def _trend(change: float) -> str:
+    if abs(change) <= FLAT:
+        return "stays flat"
+    return "rises" if change > 0 else "falls"
+
+
+def _shifts(evals: list[LandscapeEval]) -> str:
+    """Say, per eval, which class loses most photos from the bottom third to the top."""
+    shifts = []
+    for _, members in evals:
+        identifier, bottom, top = shrinking_class(members[0][1])
+        shifts.append(
+            f"{class_name(members[0][1], identifier)} goes from {bottom:,} photos in "
+            f"the bottom third to {top:,} in the top one"
+        )
+    return ", and ".join(shifts)
+
+
+def _verdict(evals: list[LandscapeEval]) -> str:
+    """Put part of an overall fall down to the mix when the shrinking classes are easy."""
+    leaving = [_leaving(members[0][1]) for _, members in evals]
+    if not _easy_classes_leave(evals, leaving):
+        return ""
+    scores = ", ".join(
+        f"{name} {f1:.2f} against {overall:.2f} overall"
+        for name, f1, overall in leaving
+    )
+    return (
+        " In the bottom third the model scores better on those classes than on the"
+        f" rest ({scores}), so their leaving pulls the score down: part of the"
+        " overall fall is the class mix, not the captions."
+    )
+
+
+def _easy_classes_leave(
+    evals: list[LandscapeEval], leaving: list[tuple[str, float, float]]
+) -> bool:
+    falls = any(_falls(members) for _, members in evals)
+    return falls and all(f1 > overall for _, f1, overall in leaving)
+
+
+def _leaving(tables: Landscape) -> tuple[str, float, float]:
+    """Return the shrinking class's name, its F1 and the micro F1 at the bottom."""
+    identifier = shrinking_class(tables)[0]
+    return (
+        class_name(tables, identifier),
+        class_f1(tables, identifier, 1),
+        third_micro_f1(tables, 1),
+    )
+
+
+def _mean_third_change(
+    members: list[tuple[Variant, Landscape]], identifier: str
+) -> float:
+    changes = [
+        change
+        for _, tables in members
+        if (change := third_change(tables, identifier)) is not None
+    ]
+    return sum(changes) / len(changes) if changes else 0.0
+
+
+def _falls(members: list[tuple[Variant, Landscape]]) -> bool:
+    return sum(tenth_change(tables) for _, tables in members) < 0
 
 
 def _thirds(tables: Landscape) -> pl.DataFrame:
@@ -476,7 +616,7 @@ def pool_landscape_section(pool: Variant, tables: Landscape) -> str:
     """Return a photo pool's own section: its scores and class mix per third."""
     return f"""## Landscape score
 
-Each photo has a landscape score from [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}), as published with the [photos](https://huggingface.co/datasets/{settings.PHOTO_DATASET}): high for open views of the land, low for close-ups, people, text and maps. The sample is ranked by that score and cut into thirds of equal size, each scored on its own (micro and macro F1 at level 1, 95% intervals). The thirds are not reweighted to one class mix: `Gold classes` gives each third's most frequent classes, so a gap between thirds can come from easier classes as well as from better captions. Nearest neighbours are at the k with the best micro F1, on their own test photos. Every level, k and tenth is in `{LANDSCAPE_SCORES}`, every class of every part in `{LANDSCAPE_GOLD}`.
+Each photo has a landscape score from [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}), as published with the [photos](https://huggingface.co/datasets/{settings.PHOTO_DATASET}): high for open views of the land, low for close-ups, people, text and maps. The sample is ranked by that score and cut into thirds of equal size, each scored on its own (micro and macro F1 at level 1, 95% intervals). The thirds are not reweighted to one class mix: `Gold classes` gives each third's most frequent classes, so a gap between thirds can come from easier classes as well as from better captions. Nearest neighbours are at the k with the best micro F1, on their own test photos. Every level, k and tenth, and a baseline that answers each part's most frequent class, are in `{LANDSCAPE_SCORES}`; every class of every part is in `{LANDSCAPE_GOLD}`, with the model's F1 on it in `{LANDSCAPE_CLASSES}`.
 
 {_third_table(pool, tables)}
 

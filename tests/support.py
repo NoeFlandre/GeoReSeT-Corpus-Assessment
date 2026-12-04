@@ -6,6 +6,8 @@ import numpy as np
 import polars as pl
 
 from georeset_corpus_assessment.card import KnnResults, PlaceResults, render
+from georeset_corpus_assessment.comparison import Variant
+from georeset_corpus_assessment.landscape import landscape
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.pipeline import Generation, RunConfig, build_rows
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
@@ -167,3 +169,28 @@ def write_raster(path: Path, data: np.ndarray) -> Path:
             dst.write(data, 1)
         path.write_bytes(memory.read())
     return path
+
+
+def photo_pool(
+    legend: Legend, task: str, scores: list[float], captioner: str = "gemma"
+) -> Variant:
+    """A photo pool of three photos: s0 is a hit, s1 and s2 are misses."""
+    rows = make_results(legend)
+    knn = rows.select("id", "gold_identifiers", "predicted").with_columns(k=pl.lit(1))
+    return Variant(
+        landuse="photos",
+        metrics=score_prefixes(rows, legend, prefixes=(1, 3)),
+        summary=summarize(rows),
+        pool=3,
+        knn=knn_results(),
+        folder=f"{task}/photos/{captioner}/",
+        task=task,
+        unit="photo",
+        captioner=captioner,
+        landscape=landscape(
+            rows,
+            knn,
+            pl.DataFrame({"id": ["s0", "s1", "s2"], "score": scores}),
+            legend,
+        ),
+    )

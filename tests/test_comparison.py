@@ -8,13 +8,14 @@ from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import breakdown
 from georeset_corpus_assessment.comparison import (
     Variant,
+    landscape_conclusion,
     place_section,
     pool_landscape_section,
     pool_shared_section,
     render_comparison,
     splice_section,
 )
-from georeset_corpus_assessment.landscape import landscape
+from georeset_corpus_assessment.landscape import Landscape, landscape
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.publish import HERO
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
@@ -439,15 +440,111 @@ def landscaped(legend: Legend) -> Variant:
     )
 
 
-def test_root_card_gives_the_landscape_chart_and_one_line(legend: Legend) -> None:
+def test_root_card_folds_the_landscape_charts_under_more_results(
+    legend: Legend,
+) -> None:
     text = render_comparison([landscaped(legend)])
 
-    assert "### Scores by landscape score" in text
+    folded_at = text.index(
+        "<summary>Does a photo that shows more of the land help?</summary>"
+    )
+    assert folded_at > text.index("<summary>Every pool and method, at every level")
+    assert text.index("### Scores by landscape score") > folded_at
     assert "google/siglip2-base-patch16-224" in text
-    # s2 has the lowest score and is a miss; s0 has the highest and is a hit.
-    assert "moves by +1.000 to +1.000 across the 1 photo pools" in text
-    assert "(assets/landscape.png)" in text
+    for image in (
+        "assets/landscape_examples.jpg",
+        "assets/landscape.png",
+        "assets/landscape_classes.png",
+    ):
+        assert f"({image})" in text
     assert "| Third |" not in text
+
+
+def test_the_landscape_section_ends_with_its_conclusion(legend: Legend) -> None:
+    text = render_comparison([landscaped(legend)])
+
+    # s2 has the lowest score and is a miss; s0 has the highest and is a hit.
+    name = legend.name_of("MA2")
+    assert (
+        "**In short:** from the lowest to the highest tenth, micro F1 changes by "
+        "+1.00 on EUNIS habitats. Within one class, from the bottom to the top "
+        f"third, F1 rises for {name}. Meanwhile the class mix shifts: {name} goes "
+        "from 1 photos in the bottom third to 1 in the top one.\n"
+    ) in text
+
+
+def with_classes(tables: Landscape) -> Landscape:
+    """Add two frequent classes: Y rises from the bottom to the top third, Z not."""
+    rows = [
+        (binning, part, 1, identifier, f"Class {identifier}", 9, 0.5, 0.5, f1)
+        for identifier, low, high in (("Y", 0.1, 0.9), ("Z", 0.5, 0.5))
+        for binning, part, f1 in (
+            ("tercile", 1, low),
+            ("tercile", 3, high),
+            ("decile", 1, low),
+        )
+    ]
+    added = pl.DataFrame(rows, schema=tables.classes.schema, orient="row")
+    return replace(tables, classes=pl.concat([tables.classes, added]))
+
+
+def test_a_fall_as_the_best_class_leaves_is_put_down_to_the_class_mix(
+    legend: Legend,
+) -> None:
+    pool = landscaped(legend)
+    tables = landscape(
+        make_results(legend),
+        None,
+        pl.DataFrame({"id": ["s0", "s1", "s2"], "score": [0.1, 0.5, 0.9]}),
+        legend,
+    )
+
+    text = landscape_conclusion(
+        [("EUNIS habitats, photo captions", [(pool, with_classes(tables))])]
+    )
+
+    assert "changes by -1.00 on EUNIS habitats" in text
+    assert (
+        f"F1 rises for Class Y; stays flat for Class Z; falls for "
+        f"{legend.name_of('MA2')}."
+    ) in text
+    # The bottom third is s0, a hit: MA2 scores 1.00, as the whole third does.
+    assert not text.endswith("not the captions.")
+
+
+def test_a_fall_as_an_easy_class_leaves_is_put_down_to_the_class_mix(
+    legend: Legend,
+) -> None:
+    pool = landscaped(legend)
+    tables = landscape(
+        make_results(legend),
+        None,
+        pl.DataFrame({"id": ["s0", "s1", "s2"], "score": [0.1, 0.5, 0.9]}),
+        legend,
+    )
+    # X leaves the top third and scores 0.95 at the bottom, where all score 0.50.
+    easy = pl.DataFrame(
+        [("tercile", 1, 1, "X", "Class X", 9, 0.95, 0.95, 0.95)],
+        schema=tables.classes.schema,
+        orient="row",
+    )
+    bottom = (pl.col("binning") == "tercile") & (pl.col("bin") == 1)
+    tables = replace(
+        tables,
+        classes=pl.concat([tables.classes, easy]),
+        scores=tables.scores.with_columns(
+            micro_f1=pl.when(bottom).then(0.5).otherwise(pl.col("micro_f1"))
+        ),
+    )
+
+    text = landscape_conclusion([("EUNIS habitats, photo captions", [(pool, tables)])])
+
+    assert "Class X goes from 9 photos in the bottom third to 0 in the top one" in text
+    assert text.endswith(
+        "than on the rest (Class X 0.95 against 0.50 overall), so their leaving "
+        "pulls the score down: part of the overall fall is the class mix, not the "
+        "captions."
+    )
 
 
 def test_a_photo_card_gives_its_scores_and_class_mix_per_third(
@@ -497,6 +594,8 @@ def test_landscape_tables_are_dataset_configs(legend: Legend) -> None:
         "  data_files: eunis/photos/gemma/landscape/metrics.parquet\n"
         "- config_name: eunis-photos-gemma-landscape-gold-labels\n"
         "  data_files: eunis/photos/gemma/landscape/gold_labels.parquet\n"
+        "- config_name: eunis-photos-gemma-landscape-classes\n"
+        "  data_files: eunis/photos/gemma/landscape/classes.parquet\n"
     ) in text
 
 
