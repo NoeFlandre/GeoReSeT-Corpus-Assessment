@@ -211,8 +211,13 @@ same as for the LLM.
 ```bash
 # Home site, one job after the other, each appending to the default root
 bash <code>/scripts/g5k/run.sh knn-vectors
+# GPU job: embed the pool texts the corpus has no vector for (a no-op when none)
+bash <code>/scripts/g5k/run.sh knn-embed --model-dir <harrier>
 bash <code>/scripts/g5k/run.sh knn
 ```
+
+`knn` refuses to run while any test sentence has no vector, so a skipped
+`knn-embed` cannot shrink the test set unnoticed.
 
 ## Nearest neighbours per place
 

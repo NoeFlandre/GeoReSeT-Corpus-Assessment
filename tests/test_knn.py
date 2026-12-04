@@ -145,9 +145,9 @@ def test_run_knn_splits_searches_votes_and_reports(legend: Legend) -> None:
     order = pool.filter(pl.col("id").is_in(["r1", "r2", "p2"]))
     vectors = pl.DataFrame(
         {
-            "id": ["p1", "p2", "r1", "o1"],
+            "id": ["p1", "p2", "r1", "r2", "o1"],
             "vector": pl.Series(
-                [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.6, 0.8]],
+                [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.0, 1.0], [0.6, 0.8]],
                 dtype=pl.Array(pl.Float32, 2),
             ),
         }
@@ -156,20 +156,43 @@ def test_run_knn_splits_searches_votes_and_reports(legend: Legend) -> None:
     sets = build_sets(pool, order, vectors, legend=legend, area=frozenset({rome}))
     report = run_knn(sets, legend=legend, nearest=nearest_by_dot, ks=(1, 2))
     assert sets.summary == {
-        "test_sentences": 1,
-        "test_without_vector": 1,
+        "test_sentences": 2,
         "train_sentences": 2,
         "train_dropped_copies": 1,
         "train_without_vector": 0,
         "test_cells": 1,
         "train_cells": 2,
     }
-    assert report.predictions.sort("k")["predicted"].to_list() == [["MA211"], ["MA211"]]
-    assert report.neighbours["neighbours"].to_list() == [["o1", "p2"]]
-    assert report.neighbours["similarities"].to_list()[0] == pytest.approx([0.6, 0.0])
+    r1 = report.predictions.filter(pl.col("id") == "r1").sort("k")
+    assert r1["predicted"].to_list() == [["MA211"], ["MA211"]]
+    r1_neighbours = report.neighbours.filter(pl.col("id") == "r1")
+    assert r1_neighbours["neighbours"].to_list() == [["o1", "p2"]]
+    assert r1_neighbours["similarities"].to_list()[0] == pytest.approx([0.6, 0.0])
     assert set(report.metrics["k"].to_list()) == {1, 2}
     assert sets.regions.sort("test")["test"].to_list() == [False, False, True]
     assert sets.regions.filter(pl.col("test"))["parent"].to_list() == [rome]
+
+
+def test_a_test_text_without_a_vector_is_refused(legend: Legend) -> None:
+    pool = (
+        pool_rows()
+        .drop("gold_identifiers")
+        .with_columns(pl.Series("gold_codes", [[0], [1101], [0], [1200], [1101]]))
+    )
+    order = pool.filter(pl.col("id").is_in(["r1", "r2", "p2"]))
+    vectors = pl.DataFrame(
+        {
+            "id": ["p1", "p2", "r1", "o1"],
+            "vector": pl.Series(
+                [[1.0, 0.0], [0.0, 1.0], [1.0, 0.0], [0.6, 0.8]],
+                dtype=pl.Array(pl.Float32, 2),
+            ),
+        }
+    )
+    rome = parent_cell(cell("rome"))
+
+    with pytest.raises(ValueError, match="1 test text has no vector"):
+        build_sets(pool, order, vectors, legend=legend, area=frozenset({rome}))
 
 
 def test_vectors_by_key_gives_each_sentence_its_text_vector() -> None:
