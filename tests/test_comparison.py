@@ -279,12 +279,33 @@ def test_scores_by_source_list_each_slice_with_its_size(legend: Legend) -> None:
     assert "## Results" in text
     assert "### Scores by source" in text
     assert (
-        "| Pool | Source | Texts | Micro F1 | Macro F1 "
-        "| Neighbour texts | Neighbour micro F1 | Neighbour macro F1 |"
+        "| Pool | Source | Texts | Micro F1 [95% CI] | Macro F1 [95% CI] "
+        "| Gold classes | Neighbour texts | Neighbour micro F1 [95% CI] "
+        "| Neighbour macro F1 [95% CI] |"
     ) in text
     # The model hits s0 and misses s1 (truncated); s2 is a miss on website.
-    assert "| LFM2.5-2.6B, describes land use | wikipedia | 2 | 0.667 | 0.667 " in text
-    assert "|  | website | 1 | 0.000 | 0.000 " in text
+    assert (
+        "| LFM2.5-2.6B, describes land use | wikipedia | 2 † "
+        "| _0.667 [0.000, 1.000]_ | _0.667 [0.000, 1.000]_ | `MA2` 100% |"
+    ) in text
+    assert "|  | website | 1 † | _0.000 [0.000, 0.000]_ " in text
+
+
+def test_large_slices_are_not_marked(legend: Legend) -> None:
+    pool = broken_down(legend)
+    tables = pool.breakdown
+    assert tables is not None
+    large = replace(
+        pool,
+        breakdown=replace(
+            tables, by_source=tables.by_source.with_columns(texts=pl.lit(500))
+        ),
+    )
+
+    text = render_comparison([large])
+
+    assert "| wikipedia | 500 | 0.667 [0.000, 1.000] | 0.667 [0.000, 1.000] |" in text
+    assert "fewer than 100 texts" in text
 
 
 def test_a_pool_without_neighbours_leaves_their_columns_empty(legend: Legend) -> None:
@@ -303,7 +324,7 @@ def test_a_pool_without_neighbours_leaves_their_columns_empty(legend: Legend) ->
 
     text = render_comparison([no_knn])
 
-    assert "| website | 1 | 0.000 | 0.000 | - | - | - |" in text
+    assert "| `MA2` 100% | - | - | - |" in text
 
 
 def test_gold_classes_are_shared_out_per_pool(legend: Legend) -> None:
@@ -320,7 +341,7 @@ def test_a_class_missing_from_a_pool_shows_a_dash(legend: Legend) -> None:
     tables = pool.breakdown
     assert tables is not None
     urban = pl.DataFrame(
-        [("model", 1, "URBAN", None, 2, 1.0, 1.0)],
+        [("model", "all", 1, "URBAN", None, 2, 1.0, 1.0)],
         schema=tables.gold_labels.schema,
         orient="row",
     )

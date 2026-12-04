@@ -6,12 +6,16 @@ predictions alone, with no new model run:
 - ``by_source.parquet``: micro and macro F1 per source of the texts (corpus:
   ``wikipedia``, ``website``, ``wikivoyage``, ``osm_description``; photos: the
   platform), at every level, for the language model and for the nearest
-  neighbours at every k. ``texts`` is the size of each slice, so thin slices show.
+  neighbours at every k. ``texts`` is the size of each slice, and each score has
+  its 95% percentile bootstrap interval (``*_low``, ``*_high``; 1,000 resamples of
+  the slice's texts, fixed seed), so thin slices show as wide intervals.
 - ``gold_labels.parquet``: how often each class is the truth, at every level, in
-  the language model's sample (``model``) and in the neighbours' test set (``knn``).
-  A sentence's truth can hold several classes: each class is counted once per text
-  that holds it. ``share`` is over all class occurrences (it sums to 1),
-  ``share_of_texts`` over the texts (it can sum to more).
+  the language model's sample (``model``) and in the neighbours' test set (``knn``),
+  over all texts (``source`` is ``all``) and per source, so a source's scores can be
+  read against the classes it is scored on. A sentence's truth can hold several
+  classes: each class is counted once per text that holds it. ``share`` is over all
+  class occurrences (it sums to 1), ``share_of_texts`` over the texts (it can sum
+  to more).
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from georeset_corpus_assessment.metrics import score_levels
+from georeset_corpus_assessment.metrics import bootstrap_f1, score_levels
 from georeset_corpus_assessment.scoring import label_sets
 
 if TYPE_CHECKING:
@@ -34,6 +38,8 @@ ANSWER_COLUMNS = ["id", "gold_identifiers", "predicted"]
 BREAKDOWN_DIR = "breakdown"
 BY_SOURCE = f"{BREAKDOWN_DIR}/by_source.parquet"
 GOLD_LABELS = f"{BREAKDOWN_DIR}/gold_labels.parquet"
+# The ``source`` of the gold counts over every text of a sample.
+ALL_SOURCES = "all"
 BY_SOURCE_SCHEMA = {
     "method": pl.String,
     "k": pl.Int64,
@@ -41,10 +47,15 @@ BY_SOURCE_SCHEMA = {
     "level": pl.Int64,
     "texts": pl.Int64,
     "micro_f1": pl.Float64,
+    "micro_f1_low": pl.Float64,
+    "micro_f1_high": pl.Float64,
     "macro_f1": pl.Float64,
+    "macro_f1_low": pl.Float64,
+    "macro_f1_high": pl.Float64,
 }
 GOLD_SCHEMA = {
     "sample": pl.String,
+    "source": pl.String,
     "level": pl.Int64,
     "identifier": pl.String,
     "name": pl.String,
@@ -79,10 +90,21 @@ def read_answers(
     return model, pl.read_parquet(knn, columns=[*ANSWER_COLUMNS, "k"])
 
 
-def folders_without_breakdown(snapshot: Path) -> list[Path]:
-    """Return the pool folders of a dataset snapshot that have no tables yet."""
+def folders_to_break_down(snapshot: Path) -> list[Path]:
+    """Return the pool folders of a dataset snapshot whose tables are missing or old.
+
+    Tables are old when their columns are not the current ones.
+    """
     folders = sorted(path.parent for path in snapshot.rglob("summary.json"))
-    return [folder for folder in folders if not (folder / BY_SOURCE).exists()]
+    return [folder for folder in folders if not _current(folder)]
+
+
+def _current(folder: Path) -> bool:
+    return all(
+        (folder / name).exists()
+        and list(pl.read_parquet_schema(folder / name)) == list(schema)
+        for name, schema in ((BY_SOURCE, BY_SOURCE_SCHEMA), (GOLD_LABELS, GOLD_SCHEMA))
+    )
 
 
 def breakdown(
@@ -104,7 +126,7 @@ def breakdown(
             orient="row",
         ),
         pl.DataFrame(
-            [row for sample, rows in gold for row in _gold(sample, rows, legend)],
+            _gold_rows(gold, legend),
             schema=GOLD_SCHEMA,
             orient="row",
         ),
@@ -157,34 +179,68 @@ def _with_source(rows: pl.DataFrame, sources: pl.DataFrame) -> pl.DataFrame:
     return joined
 
 
-def _by_source(
-    method: str, k: int | None, rows: pl.DataFrame, legend: Legend
+def _gold_rows(
+    samples: list[tuple[str, pl.DataFrame]], legend: Legend
 ) -> list[tuple[object, ...]]:
+    """Return the gold counts of each sample, over all its texts, then per source."""
+    return [
+        row
+        for sample, rows in samples
+        for source, part in _parts(rows)
+        for row in _gold(sample, source, part, legend)
+    ]
+
+
+def _parts(rows: pl.DataFrame) -> list[tuple[str, pl.DataFrame]]:
+    """Return all the rows, then each source's, the largest source first."""
     sizes = (
         rows.group_by("source").len().sort(["len", "source"], descending=[True, False])
     )
+    return [
+        (ALL_SOURCES, rows),
+        *(
+            (source, rows.filter(pl.col("source") == source))
+            for source in sizes["source"]
+        ),
+    ]
+
+
+def _by_source(
+    method: str, k: int | None, rows: pl.DataFrame, legend: Legend
+) -> list[tuple[object, ...]]:
     out: list[tuple[object, ...]] = []
-    for source, texts in sizes.iter_rows():
-        part = rows.filter(pl.col("source") == source)
-        scores = score_levels(
-            legend, label_sets(part["gold_identifiers"]), label_sets(part["predicted"])
+    for source, part in _parts(rows)[1:]:
+        gold, predicted = (
+            label_sets(part["gold_identifiers"]),
+            label_sets(part["predicted"]),
         )
-        out += [
-            (
-                method,
-                k,
-                source,
-                level,
-                texts,
-                scores[level].micro_f1,
-                scores[level].macro_f1,
+        scores = score_levels(legend, gold, predicted)
+        for level in legend.levels:
+            micro, macro = bootstrap_f1(
+                [legend.roll_up(labels, level) for labels in gold],
+                [legend.roll_up(labels, level) for labels in predicted],
             )
-            for level in legend.levels
-        ]
+            out.append(
+                (
+                    method,
+                    k,
+                    source,
+                    level,
+                    part.height,
+                    scores[level].micro_f1,
+                    micro.low,
+                    micro.high,
+                    scores[level].macro_f1,
+                    macro.low,
+                    macro.high,
+                )
+            )
     return out
 
 
-def _gold(sample: str, rows: pl.DataFrame, legend: Legend) -> list[tuple[object, ...]]:
+def _gold(
+    sample: str, source: str, rows: pl.DataFrame, legend: Legend
+) -> list[tuple[object, ...]]:
     gold = label_sets(rows["gold_identifiers"])
     out: list[tuple[object, ...]] = []
     for level in legend.levels:
@@ -195,6 +251,7 @@ def _gold(sample: str, rows: pl.DataFrame, legend: Legend) -> list[tuple[object,
         out += [
             (
                 sample,
+                source,
                 level,
                 label,
                 legend.name_of(label),

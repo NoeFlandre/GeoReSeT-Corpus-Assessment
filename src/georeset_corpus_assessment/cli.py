@@ -17,7 +17,7 @@
 - ``refresh-card``: rebuild the root card from the pools already on the Hub.
 - ``card-translated``: splice the translated runs' section into the live root card.
 - ``breakdowns``: add the per-source and gold tables to the published pools that lack
-  them, in one commit (CPU job).
+  them or hold an older layout, in one commit (CPU job).
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
 - ``quality report``: summary table and boxplots of the scores (CPU job).
 """
@@ -47,8 +47,9 @@ from huggingface_hub.errors import HfHubHTTPError
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import (
     BY_SOURCE,
+    GOLD_LABELS,
     breakdown,
-    folders_without_breakdown,
+    folders_to_break_down,
     photo_sources,
     read_answers,
     read_breakdown,
@@ -1166,12 +1167,17 @@ def _breakdowns(args: argparse.Namespace) -> None:  # pragma: no cover
         settings.RESULTS_DATASET,
         repo_type="dataset",
         revision=head,
-        allow_patterns=[f"*/{PREDICTIONS}", "*/summary.json", f"*/{BY_SOURCE}"],
+        allow_patterns=[
+            f"*/{PREDICTIONS}",
+            "*/summary.json",
+            f"*/{BY_SOURCE}",
+            f"*/{GOLD_LABELS}",
+        ],
         local_dir=args.snapshot,
     )
     records = {
         folder: _published_record(folder)
-        for folder in folders_without_breakdown(args.snapshot)
+        for folder in folders_to_break_down(args.snapshot)
     }
     corpus = _sentence_sources(records)
     legends = {
@@ -1185,7 +1191,11 @@ def _breakdowns(args: argparse.Namespace) -> None:  # pragma: no cover
             folder, record, corpus, legends[record.task]
         )
     ]
-    _commit(uploads, "Add per-source scores and gold class counts", parent=head)
+    _commit(
+        uploads,
+        "Add per-source scores with intervals and gold class counts",
+        parent=head,
+    )
 
 
 def _sentence_sources(

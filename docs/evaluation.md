@@ -27,10 +27,12 @@ on abaca too (`scripts/g5k/check.sh`).
    baseline. A parent class is positive when any of its children is positive.
    The record in `summary.json` names the model and its revision. The same step
    slices the answers, with no new run, into `breakdown/by_source.parquet` (micro
-   and macro F1 and the number of texts per source, at every level, for the model
-   and the nearest neighbours at every k) and `breakdown/gold_labels.parquet` (how
-   often each class is the truth, at every level, in the model's sample and the
-   neighbours' test set). A sentence's source is its corpus source (`wikipedia`,
+   and macro F1, each with its 95% percentile bootstrap interval over 1,000
+   resamples of the slice's texts at a fixed seed, and the number of texts per
+   source, at every level, for the model and the nearest neighbours at every k) and
+   `breakdown/gold_labels.parquet` (how often each class is the truth, at every
+   level, in the model's sample and the neighbours' test set, over all texts and
+   per source). A sentence's source is its corpus source (`wikipedia`,
    `website`, `wikivoyage`, `osm_description`), looked up once in the corpus and
    kept in the root's `sources.parquet`; a photo's is its platform. A sentence can
    hold several gold classes: each one is counted once per sentence that holds it.
@@ -47,11 +49,13 @@ on abaca too (`scripts/g5k/check.sh`).
    root card from the pools already on the Hub, reading only their small files
    (summaries, metrics, nearest-neighbour scores, per-source and gold tables), and
    adds a "Scores by source" and a "Gold classes" table per eval for the pools
-   that have them. Sections and dataset configs that
+   that have them. Each source row gives its scores with their intervals, marks a
+   slice of fewer than 100 texts, and lists the source's most frequent gold classes. Sections and dataset configs that
    other runs added, such as the text quality audit, are kept as they are. The
    commit is refused if the card changed while it was being rebuilt.
    `georeset-assess breakdowns --snapshot <dir>` adds the two `breakdown/` tables to
-   every published pool that lacks them: one download of the answers, one pass over
+   every published pool that lacks them, or rewrites them when their columns are
+   from an older layout: one download of the answers, one pass over
    the corpus for the sentence sources, one commit, refused if the dataset moved
    meanwhile. Run `refresh-card` after it.
 6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):

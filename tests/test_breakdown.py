@@ -1,6 +1,8 @@
 """Slicing a finished eval: scores per source, and the gold classes it is scored on."""
 
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import polars as pl
 import pytest
@@ -9,7 +11,7 @@ from georeset_corpus_assessment.breakdown import (
     BY_SOURCE,
     GOLD_LABELS,
     breakdown,
-    folders_without_breakdown,
+    folders_to_break_down,
     photo_sources,
     read_answers,
     read_breakdown,
@@ -46,7 +48,7 @@ def knn_rows() -> pl.DataFrame:
     )
 
 
-def level_one(frame: pl.DataFrame, **match: object) -> list[dict[str, object]]:
+def level_one(frame: pl.DataFrame, **match: object) -> list[dict[str, Any]]:
     rows = frame.filter(pl.col("level") == 1)
     for column, value in match.items():
         rows = rows.filter(pl.col(column) == value)
@@ -65,6 +67,16 @@ def test_model_scores_are_sliced_by_source(legend: Legend) -> None:
     assert wikipedia["micro_f1"] == pytest.approx(0.8)
     assert wikipedia["macro_f1"] == pytest.approx((2 / 3 + 1) / 2)
     assert (website["micro_f1"], website["macro_f1"]) == (0.0, 0.0)
+
+
+def test_each_score_has_a_bootstrap_interval(legend: Legend) -> None:
+    tables = breakdown(model_rows(), None, SOURCES, legend)
+
+    for row in level_one(tables.by_source):
+        assert row["micro_f1_low"] <= row["micro_f1"] <= row["micro_f1_high"]
+        assert row["macro_f1_low"] <= row["macro_f1"] <= row["macro_f1_high"]
+    website = level_one(tables.by_source, source="website")[0]
+    assert (website["micro_f1_low"], website["micro_f1_high"]) == (0.0, 0.0)
 
 
 def test_sources_are_listed_by_size_then_name(legend: Legend) -> None:
@@ -91,7 +103,7 @@ def test_a_flat_legend_is_scored_at_one_level() -> None:
     tables = breakdown(rows, None, SOURCES, flat)
 
     assert tables.by_source["level"].to_list() == [1]
-    assert tables.gold_labels["level"].to_list() == [1]
+    assert tables.gold_labels["level"].to_list() == [1, 1]
 
 
 def test_neighbours_are_sliced_per_k(legend: Legend) -> None:
@@ -111,17 +123,32 @@ def test_neighbours_are_sliced_per_k(legend: Legend) -> None:
 def test_gold_counts_every_class_a_text_holds(legend: Legend) -> None:
     tables = breakdown(model_rows(), None, SOURCES, legend)
 
-    gold = level_one(tables.gold_labels, sample="model")
+    gold = level_one(tables.gold_labels, sample="model", source="all")
     assert [
         (row["identifier"], row["name"], row["texts"], row["share"]) for row in gold
     ] == [("MA2", "Littoral", 2, 0.5), ("URBAN", "Urban", 2, 0.5)]
     assert gold[0]["share_of_texts"] == pytest.approx(2 / 3)
 
 
+def test_gold_is_counted_per_source_too(legend: Legend) -> None:
+    tables = breakdown(model_rows(), None, SOURCES, legend)
+
+    gold = level_one(tables.gold_labels, sample="model")
+    assert [(row["source"], row["identifier"], row["texts"]) for row in gold] == [
+        ("all", "MA2", 2),
+        ("all", "URBAN", 2),
+        ("wikipedia", "MA2", 2),
+        ("wikipedia", "URBAN", 1),
+        ("website", "URBAN", 1),
+    ]
+    wikipedia = level_one(tables.gold_labels, source="wikipedia")
+    assert [row["share"] for row in wikipedia] == pytest.approx([2 / 3, 1 / 3])
+
+
 def test_gold_is_given_at_finer_levels_too(legend: Legend) -> None:
     tables = breakdown(model_rows(), None, SOURCES, legend)
 
-    finest = tables.gold_labels.filter(pl.col("level") == 3)
+    finest = tables.gold_labels.filter(pl.col("level") == 3, pl.col("source") == "all")
     assert finest["identifier"].to_list() == ["MA211", "URBAN"]
     assert finest["name"].to_list() == ["Saltmarsh", "Urban"]
 
@@ -129,7 +156,7 @@ def test_gold_is_given_at_finer_levels_too(legend: Legend) -> None:
 def test_neighbour_gold_is_their_test_set_once(legend: Legend) -> None:
     tables = breakdown(model_rows(), knn_rows(), SOURCES, legend)
 
-    gold = level_one(tables.gold_labels, sample="knn")
+    gold = level_one(tables.gold_labels, sample="knn", source="all")
     assert [(row["identifier"], row["texts"]) for row in gold] == [
         ("MA2", 1),
         ("URBAN", 1),
@@ -179,17 +206,22 @@ def test_answers_are_read_with_the_neighbours_when_there_are(tmp_path: Path) -> 
     assert knn.height == 4
 
 
-def test_folders_without_tables_are_the_ones_to_compute(
+def test_folders_without_current_tables_are_the_ones_to_compute(
     tmp_path: Path, legend: Legend
 ) -> None:
-    for name in ("eunis/a", "eunis/b", "worldcover/c"):
+    for name in ("eunis/a", "eunis/b", "eunis/old", "worldcover/c"):
         (tmp_path / name).mkdir(parents=True)
         (tmp_path / name / "summary.json").write_text("{}", encoding="utf-8")
+    tables = breakdown(model_rows(), None, SOURCES, legend)
+    write_breakdown(tmp_path / "eunis/b", tables)
+    # Tables from before the intervals: written again.
     write_breakdown(
-        tmp_path / "eunis/b", breakdown(model_rows(), None, SOURCES, legend)
+        tmp_path / "eunis/old",
+        replace(tables, by_source=tables.by_source.drop("micro_f1_low")),
     )
 
-    assert folders_without_breakdown(tmp_path) == [
+    assert folders_to_break_down(tmp_path) == [
         tmp_path / "eunis/a",
+        tmp_path / "eunis/old",
         tmp_path / "worldcover/c",
     ]

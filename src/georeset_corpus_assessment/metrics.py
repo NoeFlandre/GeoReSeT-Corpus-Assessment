@@ -1,4 +1,4 @@
-"""Multilabel F1 scores, computed at each EUNIS level."""
+"""Multilabel F1 scores, computed at each EUNIS level, with bootstrap intervals."""
 
 from __future__ import annotations
 
@@ -6,12 +6,23 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from georeset_corpus_assessment.legend import MAX_LEVEL
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from numpy.typing import NDArray
+
     from georeset_corpus_assessment.legend import Legend
+
+# Percentile bootstrap: resamples of the texts, with replacement, at a fixed seed.
+RESAMPLES = 1000
+CONFIDENCE = 0.95
+SEED = 0
+# Resample weights held in memory at once (resamples x texts).
+_BATCH_CELLS = 10_000_000
 
 
 @dataclass(frozen=True)
@@ -59,6 +70,98 @@ def score(
         else 0.0
     )
     return F1Scores(micro_f1=micro, macro_f1=macro, labels=len(labels))
+
+
+@dataclass(frozen=True)
+class Interval:
+    """A confidence interval."""
+
+    low: float
+    high: float
+
+
+def bootstrap_f1(
+    gold: Sequence[frozenset[str]],
+    predicted: Sequence[frozenset[str]],
+    resamples: int = RESAMPLES,
+) -> tuple[Interval, Interval]:
+    """Return the 95% percentile bootstrap intervals of micro and macro F1.
+
+    Texts are drawn with replacement, ``resamples`` times, at a fixed seed, and
+    each draw is scored as :func:`score` does. No texts gives zero intervals.
+    """
+    if not gold:
+        return Interval(0.0, 0.0), Interval(0.0, 0.0)
+    counts = _label_counts(gold, predicted)
+    rng = np.random.default_rng(SEED)
+    batch = max(1, _BATCH_CELLS // len(gold))
+    scores = np.concatenate(
+        [
+            _resample_scores(counts, rng, min(batch, resamples - start))
+            for start in range(0, resamples, batch)
+        ]
+    )
+    tail = (1 - CONFIDENCE) / 2
+    low, high = np.quantile(scores, [tail, 1 - tail], axis=0)
+    return Interval(float(low[0]), float(high[0])), Interval(
+        float(low[1]), float(high[1])
+    )
+
+
+def _label_counts(
+    gold: Sequence[frozenset[str]], predicted: Sequence[frozenset[str]]
+) -> NDArray[np.float32]:
+    """Return each text's true positives, false positives and false negatives.
+
+    The shape is (texts, 3, labels).
+    """
+    labels = sorted(set().union(*gold, *predicted))
+    column = {label: index for index, label in enumerate(labels)}
+    # float32 holds every count exactly (below 2**24) at half the memory.
+    counts = np.zeros((len(gold), 3, len(labels)), dtype=np.float32)
+    for row, (truth, guess) in enumerate(zip(gold, predicted, strict=True)):
+        for kind, found in enumerate((truth & guess, guess - truth, truth - guess)):
+            counts[row, kind, [column[label] for label in found]] = 1
+    return counts
+
+
+def _resample_scores(
+    counts: NDArray[np.float32], rng: np.random.Generator, draws: int
+) -> NDArray[np.float64]:
+    """Return the micro and macro F1 of ``draws`` resamples, shape (draws, 2)."""
+    texts = counts.shape[0]
+    picks = rng.integers(0, texts, size=(draws, texts))
+    offsets = (np.arange(draws) * texts)[:, None]
+    weights = np.bincount((picks + offsets).ravel(), minlength=draws * texts)
+    weights = weights.astype(np.float32).reshape(draws, texts)
+    totals = (
+        (weights @ counts.reshape(texts, -1)).astype(np.float64).reshape(draws, 3, -1)
+    )
+    true_positive, false_positive, false_negative = (
+        totals[:, 0],
+        totals[:, 1],
+        totals[:, 2],
+    )
+    per_label = 2 * true_positive + false_positive + false_negative
+    present = per_label > 0
+    label_f1 = np.divide(
+        2 * true_positive, per_label, out=np.zeros_like(per_label), where=present
+    )
+    overall = per_label.sum(axis=1)
+    micro = np.divide(
+        2 * true_positive.sum(axis=1),
+        overall,
+        out=np.zeros_like(overall),
+        where=overall > 0,
+    )
+    labels = present.sum(axis=1)
+    macro = np.divide(
+        label_f1.sum(axis=1),
+        labels,
+        out=np.zeros_like(overall),
+        where=labels > 0,
+    )
+    return np.stack([micro, macro], axis=1)
 
 
 def score_levels(

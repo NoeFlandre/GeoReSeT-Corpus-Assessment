@@ -1,7 +1,12 @@
 import pytest
 
 from georeset_corpus_assessment.legend import Legend
-from georeset_corpus_assessment.metrics import f1, score, score_levels
+from georeset_corpus_assessment.metrics import (
+    bootstrap_f1,
+    f1,
+    score,
+    score_levels,
+)
 
 
 def test_f1_is_zero_when_nothing_is_present() -> None:
@@ -41,3 +46,48 @@ def test_score_levels_rolls_up_before_scoring(legend: Legend) -> None:
     scores = score_levels(legend, gold, predicted)
     assert scores[1].micro_f1 == pytest.approx(1.0)
     assert scores[3].micro_f1 == pytest.approx(0.0)
+
+
+def test_bootstrap_interval_of_a_perfect_slice_is_a_point() -> None:
+    gold = [frozenset({"a"}), frozenset({"b"}), frozenset({"a", "b"})]
+
+    micro, macro = bootstrap_f1(gold, gold)
+
+    assert (micro.low, micro.high) == (1.0, 1.0)
+    assert (macro.low, macro.high) == (1.0, 1.0)
+
+
+def test_bootstrap_interval_brackets_the_score() -> None:
+    gold = [frozenset({"common"})] * 30 + [frozenset({"rare"})] * 10
+    predicted = [frozenset({"common"})] * 25 + [frozenset({"rare"})] * 15
+    point = score(gold, predicted)
+
+    micro, macro = bootstrap_f1(gold, predicted)
+
+    assert micro.low < point.micro_f1 < micro.high
+    assert macro.low < point.macro_f1 < macro.high
+    assert micro.low >= 0.0
+    assert micro.high <= 1.0
+
+
+def test_bootstrap_interval_narrows_with_more_texts() -> None:
+    def width(copies: int) -> float:
+        gold = [frozenset({"a"}), frozenset({"b"})] * copies
+        predicted = [frozenset({"a"}), frozenset({"a"})] * copies
+        micro, _ = bootstrap_f1(gold, predicted)
+        return micro.high - micro.low
+
+    assert width(200) < width(10) / 2
+
+
+def test_bootstrap_is_reproducible() -> None:
+    gold = [frozenset({"a"}), frozenset({"b"}), frozenset({"c"})] * 5
+    predicted = [frozenset({"a"}), frozenset({"c"}), frozenset()] * 5
+
+    assert bootstrap_f1(gold, predicted) == bootstrap_f1(gold, predicted)
+
+
+def test_bootstrap_of_no_texts_is_zero() -> None:
+    micro, macro = bootstrap_f1([], [])
+
+    assert (micro.low, micro.high, macro.low, macro.high) == (0.0, 0.0, 0.0, 0.0)
