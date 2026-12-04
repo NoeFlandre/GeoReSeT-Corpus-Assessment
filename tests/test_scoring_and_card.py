@@ -141,6 +141,23 @@ def test_finalize_and_operations_publish_data_metrics_card_and_map(
     ]
 
 
+def test_finalize_records_the_revision_the_answers_were_read_at(
+    tmp_path: Path, legend: Legend
+) -> None:
+    # A rerun finalized after the corpus pin moved keeps its answers' revision.
+    out_dir = tmp_path / "results"
+    out_dir.mkdir()
+    rows = make_results(legend).with_columns(dataset_revision=pl.lit("a631910c06"))
+    rows.write_parquet(out_dir / "item-00000.parquet")
+    final = tmp_path / "final"
+
+    finalize(out_dir, final, CardInputs(legend, RINGS, 10, landuse="yes"), (3,))
+
+    record = json.loads((final / "summary.json").read_text(encoding="utf-8"))
+    assert record["source_revision"] == "a631910c06"
+    assert "revision `a631910`." in (final / "README.md").read_text(encoding="utf-8")
+
+
 def test_card_adds_the_place_section_with_every_k_and_size_group(
     legend: Legend,
 ) -> None:

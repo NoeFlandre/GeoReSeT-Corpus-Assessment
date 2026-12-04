@@ -9,7 +9,7 @@ can also be redrawn alone from its published files.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from importlib.resources import files
 from typing import TYPE_CHECKING
 
@@ -133,8 +133,15 @@ def _card(
         landuse=inputs.landuse,
         labelling_round=inputs.labelling_round,
         sentences=inputs.sentences,
+        source_revision=inputs.source_revision or settings.SOURCE_DATASET_REVISION,
         languages=languages,
     )
+
+
+def answers_revision(rows: pl.DataFrame) -> str:
+    """Return the one source revision the answers were read at, or nothing."""
+    revisions = rows["dataset_revision"].unique() if "dataset_revision" in rows else []
+    return revisions[0] if len(revisions) == 1 else ""
 
 
 def by_language(rows: pl.DataFrame, legend: Legend) -> pl.DataFrame | None:
@@ -153,6 +160,9 @@ def finalize(
 ) -> pl.DataFrame:
     """Write the metrics, maps, README and summary to ``out``; return the metrics."""
     rows = pl.read_parquet(result_files(results)).sort("position")
+    inputs = replace(
+        inputs, source_revision=inputs.source_revision or answers_revision(rows)
+    )
     if inputs.sources is not None:
         rows = rows.join(inputs.sources, on="id", how="left", maintain_order="left")
     metrics = score_prefixes(rows, inputs.legend, prefixes)
