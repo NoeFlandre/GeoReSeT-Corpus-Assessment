@@ -1,7 +1,8 @@
 # Hero image
 
-`hero.mjs` draws the eval pipeline shown at the top of the dataset card, by hand-drawn
-strokes from [rough.js](https://roughjs.com) and the Patrick Hand font (SIL OFL), embedded.
+`hero.mjs` draws the eval pipeline shown at the top of the dataset card as hand-drawn icons,
+with [rough.js](https://roughjs.com) and the Patrick Hand font (SIL OFL), embedded. Its "field
+notebook" style is shared with the GeoReSeT-geotagged-photos card.
 It writes `src/georeset_corpus_assessment/assets/pipeline.png`, which ships with the
 package; every card refresh commits it to the dataset at `assets/pipeline.png`.
 
