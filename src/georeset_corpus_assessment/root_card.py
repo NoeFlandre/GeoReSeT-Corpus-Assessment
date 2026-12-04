@@ -30,8 +30,10 @@ from georeset_corpus_assessment.card import (
 )
 from georeset_corpus_assessment.comparison import (
     Variant,
+    pool_landscape_section,
     render_comparison,
     source_revision_of,
+    splice_section,
 )
 from georeset_corpus_assessment.hub import with_backoff
 from georeset_corpus_assessment.landscape import (
@@ -150,14 +152,17 @@ def folder_card(pool: Variant, folder: Path, live: str) -> str:
     Hub does not keep, so only its title is brought in line.
     """
     if pool.unit == "photo":
-        return render_photo_card(
-            pool.metrics,
-            pool.summary,
-            pool.pool,
-            pool.captioner,
-            source_revision_of(pool),
-            task=pool.task,
-            knn=pool.knn,
+        return _with_landscape(
+            pool,
+            render_photo_card(
+                pool.metrics,
+                pool.summary,
+                pool.pool,
+                pool.captioner,
+                source_revision_of(pool),
+                task=pool.task,
+                knn=pool.knn,
+            ),
         )
     if pool.task == "worldcover":
         return render_worldcover_card(
@@ -173,6 +178,13 @@ def folder_card(pool: Variant, folder: Path, live: str) -> str:
             places=pool.places,
         )
     return _retitled(pool, live)
+
+
+def _with_landscape(pool: Variant, card: str) -> str:
+    """Return a photo card with its landscape-score section, once it is computed."""
+    if pool.landscape is None:
+        return card
+    return splice_section(card, pool_landscape_section(pool, pool.landscape), "Files")
 
 
 def _languages(folder: Path) -> pl.DataFrame | None:

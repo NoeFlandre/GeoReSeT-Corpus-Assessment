@@ -22,8 +22,6 @@
   published pools that lack them, from their own answers, in one commit (CPU job).
 - ``landscape``: score the photo evals per landscape-score bin, draw their chart and
   publish both, in one commit (CPU job).
-- ``landscape-cards``: add the landscape-score section to each photo pool's card,
-  from its published tables, in one commit.
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
 - ``quality report``: summary table and boxplots of the scores (CPU job).
 """
@@ -62,12 +60,7 @@ from georeset_corpus_assessment.breakdown import (
     write_breakdown,
 )
 from georeset_corpus_assessment.card import LANGUAGES, KnnResults, PlaceResults
-from georeset_corpus_assessment.comparison import (
-    Variant,
-    pool_landscape_section,
-    render_comparison,
-    splice_section,
-)
+from georeset_corpus_assessment.comparison import Variant, render_comparison
 from georeset_corpus_assessment.control import Setup, cycle
 from georeset_corpus_assessment.controller import dump_memory, load_memory
 from georeset_corpus_assessment.engine import max_num_seqs
@@ -88,8 +81,6 @@ from georeset_corpus_assessment.knn import (
     with_parent,
 )
 from georeset_corpus_assessment.landscape import (
-    LANDSCAPE_GOLD,
-    LANDSCAPE_SCORES,
     landscape,
     photo_scores,
     write_landscape,
@@ -396,14 +387,6 @@ def _add_publish_commands(commands: argparse._SubParsersAction) -> None:
     landscaped.add_argument(
         "--scores", type=Path, required=True, help="Local copy of the photo scores"
     )
-    cards = _command(
-        commands,
-        "landscape-cards",
-        "Add the landscape-score section to the photo cards, one commit",
-        _landscape_cards,
-        root=False,
-    )
-    cards.add_argument("--snapshot", type=Path, required=True)
     rescored = _command(
         commands,
         "rescore",
@@ -1248,16 +1231,6 @@ PHOTO_POOL_FILES = (
     f"{KNN_DIR}/metrics.parquet",
     f"{KNN_DIR}/regions.parquet",
 )
-# The published files a photo pool's card section is rendered from.
-PHOTO_CARD_FILES = (
-    "README.md",
-    "summary.json",
-    "metrics.parquet",
-    f"{KNN_DIR}/metrics.parquet",
-    f"{KNN_DIR}/regions.parquet",
-    LANDSCAPE_SCORES,
-    LANDSCAPE_GOLD,
-)
 
 
 def _landscape(args: argparse.Namespace) -> None:  # pragma: no cover
@@ -1276,32 +1249,6 @@ def _landscape(args: argparse.Namespace) -> None:  # pragma: no cover
         "Score the photo evals per landscape-score bin",
         parent=head,
     )
-
-
-def _landscape_cards(args: argparse.Namespace) -> None:  # pragma: no cover
-    # Each photo pool's card gets its section, from its published tables, one commit.
-    head = _snapshot(
-        args.snapshot,
-        [f"{name}/{path}" for name in PHOTO_POOLS for path in PHOTO_CARD_FILES],
-    )
-    written = [_splice_pool_card(args.snapshot / name, name) for name in PHOTO_POOLS]
-    _commit(
-        _uploads(written, args.snapshot),
-        "Add the landscape-score section to the photo cards",
-        parent=head,
-    )
-
-
-def _splice_pool_card(folder: Path, name: str) -> Path:  # pragma: no cover
-    pool = hub_variant(folder, name)
-    if pool.landscape is None:
-        message = f"{name} has no landscape tables"
-        raise ValueError(message)
-    readme = folder / "README.md"
-    section = pool_landscape_section(pool, pool.landscape)
-    text = splice_section(readme.read_text(encoding="utf-8"), section, "Files")
-    readme.write_text(text, encoding="utf-8")
-    return readme
 
 
 def _uploads(paths: list[Path], snapshot: Path) -> list[CommitOperationAdd]:
