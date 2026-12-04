@@ -63,7 +63,7 @@ from georeset_corpus_assessment.control import Setup, cycle
 from georeset_corpus_assessment.controller import dump_memory, load_memory
 from georeset_corpus_assessment.engine import max_num_seqs
 from georeset_corpus_assessment.g5k import CommandError, Grid, home_relative
-from georeset_corpus_assessment.hub import with_backoff
+from georeset_corpus_assessment.hub import SERVER_ERRORS, with_backoff
 from georeset_corpus_assessment.knn import (
     TEST_SHARE,
     VECTOR_FOLDERS,
@@ -630,7 +630,10 @@ def _eunis_legend(folder: Path) -> pl.DataFrame:  # pragma: no cover
     """Download the detailed EUNIS legend and return its hierarchy table."""
     folder.mkdir(parents=True, exist_ok=True)
     legend_csv = folder / "eunis_legend_detailed.csv"
-    urllib.request.urlretrieve(settings.LEGEND_URL, legend_csv)  # noqa: S310
+    with_backoff(
+        lambda: urllib.request.urlretrieve(settings.LEGEND_URL, legend_csv),  # noqa: S310
+        statuses=SERVER_ERRORS,
+    )
     table = legend_table_from_csv(legend_csv)
     legend_csv.unlink()
     return table
