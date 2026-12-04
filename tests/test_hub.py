@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from georeset_corpus_assessment.hub import with_backoff
+from georeset_corpus_assessment.hub import SERVER_ERRORS, with_backoff
 
 
 class RateLimitedError(Exception):
@@ -49,4 +49,20 @@ def test_the_last_rate_limit_is_raised() -> None:
     call = flaky([RateLimitedError() for _ in range(3)])
     with pytest.raises(RateLimitedError):
         with_backoff(call, attempts=3, sleep=waits.append)
+    assert waits == [1.0, 2.0]
+
+
+class ServerError(Exception):
+    """An error shaped like ``urllib.error.HTTPError``: the status is in ``code``."""
+
+    def __init__(self, code: int) -> None:
+        super().__init__(code)
+        self.code = code
+        self.headers: dict[str, str] = {}
+
+
+def test_server_errors_are_retried_when_asked() -> None:
+    waits: list[float] = []
+    call = flaky([ServerError(500), ServerError(503)])
+    assert with_backoff(call, sleep=waits.append, statuses=SERVER_ERRORS) == "done"
     assert waits == [1.0, 2.0]
