@@ -89,61 +89,25 @@ configs:
 
 ![The eval: corpus sentences and photo captions go to a predictor (LLM or nearest neighbours) and to the land-cover map at their place (EUNIS or WorldCover); F1 with 95% intervals compares the two, per source, place, label and language.](assets/pipeline.png)
 
-> Can a language model tell what the land looks like from one sentence, or one photo caption, about a place? 18 graded answers from 6 runs, scored against two land-cover maps.
+> **Can a language model tell what the land looks like from one sentence, or one photo caption, about a place?** 18 graded answers from 6 runs, scored against two land-cover maps.
 
-## Table of contents
+[GeoReSeT](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) collects texts tied to places on Earth: sentences from OpenStreetMap and the web, and captions of [geotagged photos](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos). This dataset measures how much those texts say about the land there. A language model, [`Qwen/Qwen3.5-9B`](https://huggingface.co/Qwen/Qwen3.5-9B), reads one text and names the land classes of its place; a nearest-neighbour method does the same with no language model. Both are scored against two independent maps: [EUNIS habitats](https://zenodo.org/records/16985100) for Europe and [ESA WorldCover 2021](https://esa-worldcover.org/en/data-access) for the world.
 
-- [What is it?](#what-is-it)
-- [At a glance](#at-a-glance)
-- [What is being released](#what-is-being-released)
-- [How to use it](#how-to-use-it)
-- [How the evaluation works](#how-the-evaluation-works)
-- [Results](#results)
-- [Maps](#maps)
-- [Data fields](#data-fields)
-- [Limitations](#limitations)
-- [Licence](#licence)
-- [Citation](#citation)
+## Results
 
-## What is it?
+F1 at level 1 (0 to 1, higher is better) of the best pool of each eval, with 95% bootstrap intervals. The baseline always answers the most common true class.
 
-[GeoReSeT](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) collects texts tied to places on Earth: sentences from OpenStreetMap and the web, each linked to the polygon it describes, and captions written by vision models for [geotagged photos](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos). This dataset measures how much those texts say about the land around the place.
-
-A fixed language model, [`Qwen/Qwen3.5-9B`](https://huggingface.co/Qwen/Qwen3.5-9B), reads one text and names the land classes it thinks the place has. Its answer is scored against an independent land-cover map:
-
-- the [EUNIS habitat map](https://zenodo.org/records/16985100) for Europe, a three-level tree of habitats;
-- [ESA WorldCover 2021](https://esa-worldcover.org/en/data-access) for the whole world, 11 land-cover classes at 10 m.
-
-A second method needs no language model at all: each text takes the classes of its nearest neighbours in embedding space, from other parts of the world.
-
-The texts come in pools. Corpus sentences are split by a labelling model into those that describe land use (`yes`) and those that do not (`no`), so the evals also show whether that label picks the informative sentences. Photo captions come from two captioning models on the same photos.
-
-## At a glance
-
-Micro and macro F1 at level 1 of the best pool of each eval, against a baseline that always answers the most common true class. F1 goes from 0 to 1; higher is better.
-
-| Eval | Pools | Best pool | Micro F1 | Macro F1 | Baseline micro F1 | Baseline macro F1 |
+| Eval and best pool | Language model, micro F1 | Macro F1 | Nearest neighbours, micro F1 | Macro F1 | Baseline, micro F1 | Macro F1 |
 |---|---|---|---|---|---|---|
-| EUNIS habitats, corpus sentences | 4 | LFM2.5-2.6B, describes land use | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
-| EUNIS habitats, photo captions | 1 | LFM3-VL-2B captions | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
-| WorldCover land cover, corpus sentences | 1 | LFM2.5-2.6B, describes land use | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| EUNIS habitats, corpus sentences<br>*LFM2.5-2.6B, describes land use* | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.100 | 0.010 | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| EUNIS habitats, photo captions<br>*LFM3-VL-2B captions* | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | 0.100 | 0.010 | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
+| WorldCover land cover, corpus sentences<br>*LFM2.5-2.6B, describes land use* | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | - | - | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 
-## What is being released
+- **The language model beats the baseline on macro F1 in 0 of 3 evals**, and on micro F1 in 0.
+- **Nearest neighbours, with no language model, beat it on micro F1 in 0 of 2 evals.**
+- **Sentences labelled as describing land use against the others**: micro F1 +0.000 to +0.000 against the other sentences, per eval and labeller.
 
-One folder per run. Each holds the model's answer for every text (`predictions.parquet`), the scores (`metrics.parquet`), the run's record (`summary.json`), its maps (`assets/`) and its own card with the full detail. Runs with nearest neighbours add `knn/` (per text) and `knn_places/` (per place).
-
-| Folder | Eval | Texts | In the pool | Labelled or captioned by |
-|---|---|---|---|---|
-| [`eunis/sentences/yes/lfm/`](eunis/sentences/yes/lfm/README.md) | EUNIS habitats, corpus sentences | describes land use | 10 | LFM2.5-2.6B |
-| [`eunis/sentences/no/lfm/`](eunis/sentences/no/lfm/README.md) | EUNIS habitats, corpus sentences | does not | 20 | LFM2.5-2.6B |
-| [`eunis/sentences/yes/gemma/`](eunis/sentences/yes/gemma/README.md) | EUNIS habitats, corpus sentences | describes land use | 30 | Gemma 4 E4B-it |
-| [`eunis/sentences/no/gemma/`](eunis/sentences/no/gemma/README.md) | EUNIS habitats, corpus sentences | does not | 35 | Gemma 4 E4B-it |
-| [`worldcover/sentences/yes/lfm/`](worldcover/sentences/yes/lfm/README.md) | WorldCover land cover, corpus sentences | describes land use | 10 | LFM2.5-2.6B |
-| [`eunis/photos/lfm/`](eunis/photos/lfm/README.md) | EUNIS habitats, photo captions | photo captions | 10 | LFM3-VL-2B |
-
-## How to use it
-
-Every file is a dataset config named after its folder and file: `<folder>-predictions`, `<folder>-metrics`, and for nearest neighbours `<folder>-knn-predictions`, `<folder>-knn-neighbours`, `<folder>-knn-metrics`, `<folder>-places-predictions` and `<folder>-places-metrics`.
+## Use it
 
 ```python
 from datasets import load_dataset
@@ -151,59 +115,21 @@ from datasets import load_dataset
 answers = load_dataset("NoeFlandre/GeoReSeT-Corpus-Assessment", "eunis-sentences-yes-lfm-predictions", split="train")
 ```
 
-To read many files, download the repository once and read it locally:
+One folder per run, each with its own card. Every file is a config named after its folder and file, slashes as hyphens: `<folder>-predictions`, `<folder>-metrics`, `<folder>-knn-predictions` and so on. To read many files, download the repository once with `snapshot_download` and read them locally.
 
-```python
-import polars as pl
-from huggingface_hub import snapshot_download
+## How it works
 
-root = snapshot_download("NoeFlandre/GeoReSeT-Corpus-Assessment", repo_type="dataset", allow_patterns=["*/metrics.parquet", "*/summary.json"])
-metrics = pl.read_parquet(f"{root}/eunis/sentences/yes/lfm/metrics.parquet")
-```
+- **Texts.** English corpus sentences from [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) at tag `v2.2` (revision `2d89d7c`, unless the folder table names another), linked to one OpenStreetMap polygon and split by a labelling model (LFM2.5-2.6B or Gemma 4 E4B-it) into those that describe land use (`yes`) and the others (`no`); the same sentences machine-translated from other languages; and captions by Gemma 4 E4B-it and LFM3-VL-2B of the same photos, from [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) at revision `67fb36d`.
+- **Truth.** A sentence's truth is every class covering at least 10% of its place's polygon; a photo's is the class of the pixel under it.
+- **Sample.** 100,000 texts per pool, spread over the map: H3 cells (resolution 5) take turns in a fixed random order (seed 42).
+- **Language model.** Zero-shot, the full class list in the prompt, greedy decoding (`Qwen/Qwen3.5-9B` at `c202236`, `vllm==0.34.0`).
+- **Nearest neighbours.** Each test text takes the classes of its k most similar texts from other regions (H3 resolution 2, 20% of regions held out), by [`microsoft/harrier-oss-v1-0.6b`](https://huggingface.co/microsoft/harrier-oss-v1-0.6b) embeddings; a class wins with 50% of the votes. k in 1, 5, 10, 25, 50; the table shows the best.
+- **Scores.** Micro F1 pools every answer; macro F1 averages over classes, so rare classes count as much as common ones. EUNIS is a three-level tree, scored at every level; WorldCover has one level. Intervals: 1,000 bootstrap resamples of the texts; overlapping intervals are not told apart.
 
-Rows are in sampling order, so the first 1,000 or 10,000 rows of a predictions file are a fair, evenly spread smaller sample. Their scores are in `metrics.parquet`.
+## More results
 
-## How the evaluation works
-
-### The two maps
-
-- **EUNIS habitats (Europe).** The [EUNIS habitat map](https://zenodo.org/records/16985100) gives each pixel a habitat from a three-level tree: level 1 has broad groups such as forest or grassland, level 3 has detailed habitats. Answers use the most detailed classes and are scored at all three levels: at level 1, a detailed class counts as its broad group.
-- **ESA WorldCover 2021 (world).** [WorldCover](https://esa-worldcover.org/en/data-access) has 11 classes at 10 m: tree cover, shrubland, grassland, cropland, built-up, bare or sparse vegetation, snow and ice, permanent water bodies, herbaceous wetland, mangroves, moss and lichen. One level, no tree.
-
-### The texts
-
-- **Corpus sentences.** From [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) at revision `2d89d7c`: English sentences linked to exactly one OpenStreetMap polygon that has a class on the map. A labelling model (LFM2.5-2.6B or Gemma 4 E4B-it) marked each sentence as describing land use or not; the two answers make the `yes` and `no` pools.
-- **Photo captions.** From [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) at revision `67fb36d`: photos whose captions by both captioners (Gemma 4 E4B-it and LFM3-VL-2B) finished within the token budget and that have a classified pixel under them. Both captioners describe the same photos.
-
-### The truth
-
-- **A sentence:** every class that covers at least 10% of its place's polygon on the map.
-- **A photo:** the single class of the map's pixel under the photo. Nodata pixels are dropped.
-
-### The sample
-
-Each text gets its H3 cell (resolution 5, about 250 km²). Cells take turns in a fixed random order (seed 42): one text from every cell, then a second from every cell, and so on. The first 100,000 texts of each pool are kept, so the sample spreads over the map instead of piling up where texts are dense.
-
-### The model
-
-[`Qwen/Qwen3.5-9B`](https://huggingface.co/Qwen/Qwen3.5-9B) at revision `c202236`, bfloat16, served with `vllm==0.34.0`. Zero-shot: the prompt holds the full class list and no examples (`zero-shot-v2` for EUNIS, `worldcover-zero-shot-v1` for WorldCover). Greedy decoding, repetition penalty 1.1, up to 4,096 new tokens, thinking mode off. The model reasons briefly and ends with a `FINAL:` line; names outside the list are dropped, and an answer without that line, or cut at the token limit, counts as empty. The exact prompt is in each EUNIS folder's card.
-
-### The scores
-
-- **Micro F1** pools every answer, so common classes weigh most. **Macro F1** scores each class on its own and averages them, so rare classes count as much as common ones.
-- **Baseline:** always answer the most common true class of the sample. It is strong on micro F1 where one class dominates, and near zero on macro F1.
-- **Intervals:** each score is followed by its 95% bootstrap interval in brackets (1,000 resamples of the texts with replacement, fixed seed). Two scores whose intervals overlap are not told apart.
-
-### Nearest neighbours
-
-No language model: a test text takes the classes of its k most similar texts **from other regions** (k in 1, 5, 10, 25, 50).
-
-- **Regions:** H3 hexagons of resolution 2; 20% of them, picked at random, hold the test texts, the rest the neighbours. Texts that also appear in the test are removed from the neighbours.
-- **Similarity:** cosine between the corpus's own sentence embeddings, [`microsoft/harrier-oss-v1-0.6b`](https://huggingface.co/microsoft/harrier-oss-v1-0.6b).
-- **Vote:** a class is predicted when at least 50% of the k neighbours have it; if none does, the most frequent one is.
-- **Per place:** the same, with one vector per polygon, the mean of its sentences' vectors.
-
-## Results
+<details>
+<summary>Every pool and method, at every level</summary>
 
 ### EUNIS habitats, corpus sentences
 
@@ -246,6 +172,11 @@ No language model: a test text takes the classes of its k most similar texts **f
 | LFM2.5-2.6B, describes land use | Language model | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] |
 |  | Baseline: most common class | 1.000 [1.000, 1.000] | 1.000 [1.000, 1.000] |
 
+</details>
+
+<details>
+<summary>Does the land-use label matter?</summary>
+
 ### Does the land-use label matter?
 
 F1 at level 1 of the same model on the sentences a labeller marked as describing land use (`yes`), and on the others (`no`). A positive difference means the label picks sentences that say more about the land. The difference is clear only where the two intervals do not overlap.
@@ -255,15 +186,24 @@ F1 at level 1 of the same model on the sentences a labeller marked as describing
 | EUNIS habitats, corpus sentences | LFM2.5-2.6B | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | +0.000 | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | +0.000 |
 | EUNIS habitats, corpus sentences | Gemma 4 E4B-it | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | +0.000 | 0.500 [0.000, 1.000] | 0.500 [0.000, 1.000] | +0.000 |
 
-## Pending
+</details>
 
-Runs that are not published yet. This card is updated as they land.
+<details>
+<summary>The folders</summary>
 
-- A run still to come
+| Folder | Eval | Texts | In the pool | Labelled or captioned by | Source revision |
+|---|---|---|---|---|---|
+| [`eunis/sentences/yes/lfm/`](eunis/sentences/yes/lfm/README.md) | EUNIS habitats, corpus sentences | describes land use | 10 | LFM2.5-2.6B | `2d89d7c` |
+| [`eunis/sentences/no/lfm/`](eunis/sentences/no/lfm/README.md) | EUNIS habitats, corpus sentences | does not | 20 | LFM2.5-2.6B | `2d89d7c` |
+| [`eunis/sentences/yes/gemma/`](eunis/sentences/yes/gemma/README.md) | EUNIS habitats, corpus sentences | describes land use | 30 | Gemma 4 E4B-it | `2d89d7c` |
+| [`eunis/sentences/no/gemma/`](eunis/sentences/no/gemma/README.md) | EUNIS habitats, corpus sentences | does not | 35 | Gemma 4 E4B-it | `2d89d7c` |
+| [`worldcover/sentences/yes/lfm/`](worldcover/sentences/yes/lfm/README.md) | WorldCover land cover, corpus sentences | describes land use | 10 | LFM2.5-2.6B | `2d89d7c` |
+| [`eunis/photos/lfm/`](eunis/photos/lfm/README.md) | EUNIS habitats, photo captions | photo captions | 10 | LFM3-VL-2B | `67fb36d` |
 
-## Maps
+</details>
 
-Where each sample was drawn from: the texts per H3 cell, the places (polygons) the sentences are about, and, for nearest neighbours, the neighbour and test regions.
+<details>
+<summary>Maps</summary>
 
 ### EUNIS habitats, corpus sentences: LFM2.5-2.6B, describes land use
 
@@ -295,9 +235,10 @@ Where each sample was drawn from: the texts per H3 cell, the places (polygons) t
 ![The places (polygons) of the sample](eunis/photos/lfm/assets/polygons.png)
 ![Neighbour and test regions](eunis/photos/lfm/assets/knn_split.png)
 
-## Data fields
+</details>
 
-Every `predictions.parquet` has one row per text, in sampling order. For photos, `text` is the caption and `polygon_id` the photo id; the gold codes are the map's codes of the task.
+<details>
+<summary>Data fields</summary>
 
 | Column | Meaning |
 |---|---|
@@ -319,17 +260,25 @@ Every `predictions.parquet` has one row per text, in sampling order. For photos,
 | `parse_error` | Empty, `truncated` or `no_final_line` |
 | `prompt_version`, `model_id`, `model_revision`, `dataset_revision`, `seed`, `engine`, `gpu`, `created_at` | Run details: prompt, model, source, seed, engine, GPU, time |
 
+</details>
+
+
+## Pending
+
+Runs that are not published yet. This card is updated as they land.
+
+- A run still to come
+
 ## Limitations
 
-- **The truth is a model too.** Both maps are classifications of satellite data, with their own errors. A sentence about a hotel may sit in a forest polygon, and the pixel under a photo is not always what the camera saw.
-- **A polygon is not a sentence.** The truth covers the whole polygon, while a sentence may speak of one building in it.
-- **One model, one prompt.** No examples, no tuning and no second reader. Other models or prompts may score differently.
-- **English only, uneven coverage.** OpenStreetMap, the web and photo sites cover some places far better than others; the sample spreads over the map but cannot add texts where there are none.
-- **Nearest-neighbour k.** The results show the k with the best per-text micro F1 at level 1, chosen on the test set; each folder's card lists every k.
+- **The truth is a model too.** Both maps classify satellite data, with their own errors, and a polygon is larger than what one sentence speaks of.
+- **One model, one prompt**, zero-shot. Other models or prompts may score differently.
+- **English text, uneven coverage.** Places with few texts stay thin; translated runs cover the other languages.
+- **Nearest-neighbour k** is chosen on the test set; every k is in each folder's card.
 
-## Licence
+## License
 
-The results and code are released for research. The texts inside the predictions keep their own licences: OpenStreetMap data is under ODbL 1.0, web sentences under their sources' licences (CC BY-SA 4.0 and others), as listed in the [corpus card](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus). Photo captions describe photos whose licences are in the [photo dataset card](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos). The code is MIT: [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment).
+Results and code are released for research; the code is MIT ([GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment)). Texts inside the predictions keep their own licenses: see the [corpus card](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) and the [photo dataset card](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos).
 
 ## Citation
 

@@ -129,7 +129,7 @@ tags:
 
 Scores.
 
-## Maps
+## Limitations
 
 Maps.
 """
@@ -146,12 +146,12 @@ def test_splice_adds_the_section_and_configs_and_is_idempotent() -> None:
     kept = "eunis/sentences/yes/lfm/predictions.parquet\n"
     assert f"{kept}- config_name: eunis-sentences-translated" in once
     assert "tags:\n- x\n---\n" in once
-    assert "Scores.\n\n## Translated sentences\n\nNew.\n\n## Maps\n" in once
+    assert "Scores.\n\n## Translated sentences\n\nNew.\n\n## Limitations\n" in once
     assert splice(once, section, lines) == once
 
 
-def test_splice_section_needs_a_maps_section() -> None:
-    with pytest.raises(ValueError, match="Maps"):
+def test_splice_section_needs_a_limitations_section() -> None:
+    with pytest.raises(ValueError, match="Limitations"):
         splice_section("# Card\n", "## Translated sentences\n\nNew.\n\n")
 
 

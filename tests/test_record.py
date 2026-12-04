@@ -66,3 +66,17 @@ def test_a_translated_root_records_its_sentences_and_pool_size(
     assert (record.sentences, record.pool) == ("translated", 1234)
     assert record.prefix == "worldcover/sentences/translated/gemma/"
     assert RunRecord(landuse="yes").sentences == "original"
+
+
+def test_a_run_is_published_under_its_folder_and_title() -> None:
+    record = RunRecord(
+        "photos", unit="photo", captioner="gemma", folder="eunis/photos/gemma"
+    )
+    assert record.commit_message == (
+        "Publish eunis/photos/gemma: EUNIS habitats, photo captions: "
+        "Gemma 4 E4B-it captions"
+    )
+
+
+def test_a_sentence_run_records_its_corpus_revision() -> None:
+    assert RunRecord("yes").dataset_revision == settings.SOURCE_DATASET_REVISION

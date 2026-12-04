@@ -11,6 +11,7 @@ from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.card import card_title
 from georeset_corpus_assessment.publish import variant_prefix
 
 if TYPE_CHECKING:
@@ -54,6 +55,19 @@ class RunRecord:
         if self.folder:
             return f"{self.folder}/"
         return variant_prefix(self.landuse, self.labelling_round)
+
+    @property
+    def commit_message(self) -> str:
+        """Return the message of the commit that publishes the run."""
+        title = card_title(
+            self.task,
+            self.unit,
+            self.landuse,
+            labelling_round=self.labelling_round,
+            captioner=self.captioner,
+            sentences=self.sentences,
+        )
+        return f"Publish {self.prefix.rstrip('/')}: {title}"
 
     @property
     def dataset_revision(self) -> str:

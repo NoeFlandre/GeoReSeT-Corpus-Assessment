@@ -16,12 +16,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import polars as pl
-from huggingface_hub import HfApi, snapshot_download
+from huggingface_hub import CommitOperationAdd, HfApi, snapshot_download
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import BY_SOURCE, GOLD_LABELS, read_breakdown
-from georeset_corpus_assessment.card import KnnResults, PlaceResults
-from georeset_corpus_assessment.comparison import Variant, render_comparison
+from georeset_corpus_assessment.card import (
+    LANGUAGES,
+    KnnResults,
+    PlaceResults,
+    card_title,
+    render_photo_card,
+    render_worldcover_card,
+)
+from georeset_corpus_assessment.comparison import (
+    Variant,
+    render_comparison,
+    source_revision_of,
+)
 from georeset_corpus_assessment.hub import with_backoff
 from georeset_corpus_assessment.landscape import (
     LANDSCAPE_GOLD,
@@ -68,6 +79,7 @@ REGIONS = "regions.parquet"
 # The only files a refresh reads: no predictions are downloaded.
 SMALL_FILES = [
     "README.md",
+    "*/README.md",
     f"*/{SUMMARY}",
     f"*/{METRICS}",
     f"*/{KNN_DIR}/{METRICS}",
@@ -76,9 +88,24 @@ SMALL_FILES = [
     f"*/{POLYGON_MAP}",
     f"*/{BY_SOURCE}",
     f"*/{GOLD_LABELS}",
+    f"*/{LANGUAGES}",
     f"*/{LANDSCAPE_SCORES}",
     f"*/{LANDSCAPE_GOLD}",
 ]
+# Sections of the earlier, longer root card: a refresh drops them, not keeps them.
+RETIRED = (
+    "Table of contents",
+    "What is it?",
+    "At a glance",
+    "What is being released",
+    "How to use it",
+    "How the evaluation works",
+    "Maps",
+    "Data fields",
+    "Licence",
+)
+_TITLE = re.compile(r"^# GeoReSeT Corpus Assessment: .*$", re.MULTILINE)
+_SOURCE = re.compile(r"^(- \*\*Source:\*\* .*revision `)[0-9a-f]{7}(`)", re.MULTILINE)
 _SECTION = re.compile(r"^## ([^\n]+)\n.*?(?=^## |\Z)", re.DOTALL | re.MULTILINE)
 _CONFIG = re.compile(r"^- config_name: (\S+)\n(?:  .*\n)*", re.MULTILINE)
 _CONFIGS = "configs:\n"
@@ -110,8 +137,63 @@ def hub_variant(folder: Path, name: str | None = None) -> Variant:
         captioner=record.get("captioner", ""),
         sentences=record.get("sentences", "original"),
         breakdown=read_breakdown(folder),
+        source_revision=record.get("source_revision", ""),
         landscape=read_landscape(folder),
     )
+
+
+def folder_card(pool: Variant, folder: Path, live: str) -> str:
+    """Return a pool folder's card, from its files on the Hub.
+
+    Photo and WorldCover cards are rendered again in full, with their nearest
+    neighbours. A EUNIS sentence card needs the run's legend and counts, which the
+    Hub does not keep, so only its title is brought in line.
+    """
+    if pool.unit == "photo":
+        return render_photo_card(
+            pool.metrics,
+            pool.summary,
+            pool.pool,
+            pool.captioner,
+            source_revision_of(pool),
+            task=pool.task,
+            knn=pool.knn,
+        )
+    if pool.task == "worldcover":
+        return render_worldcover_card(
+            pool.metrics,
+            pool.summary,
+            pool.pool,
+            pool.labelling_round,
+            pool.landuse,
+            sentences=pool.sentences,
+            source_revision=source_revision_of(pool),
+            languages=_languages(folder),
+            knn=pool.knn,
+            places=pool.places,
+        )
+    return _retitled(pool, live)
+
+
+def _languages(folder: Path) -> pl.DataFrame | None:
+    """Return a translated run's scores per language, or None for other runs."""
+    path = folder / LANGUAGES
+    return pl.read_parquet(path) if path.exists() else None
+
+
+def _retitled(pool: Variant, live: str) -> str:
+    """Return a live folder card with the pool's title and its own source revision."""
+    title = card_title(
+        pool.task,
+        pool.unit,
+        pool.landuse,
+        labelling_round=pool.labelling_round,
+        sentences=pool.sentences,
+    )
+    retitled = _TITLE.sub(f"# GeoReSeT Corpus Assessment: {title}", live, count=1)
+    if not pool.source_revision:
+        return retitled
+    return _SOURCE.sub(rf"\g<1>{pool.source_revision[:7]}\g<2>", retitled, count=1)
 
 
 def refresh_card(
@@ -122,7 +204,7 @@ def refresh_card(
     Sections this package does not write are carried over from the ``live`` card. So are
     dataset configs it does not list, unless their data files are gone from the repo.
     """
-    owned = _names(_SECTION, render_comparison(pools, ["-"]))
+    owned = _names(_SECTION, render_comparison(pools, ["-"])) | set(RETIRED)
     card = render_comparison(pools, pending, _others(_SECTION, live, owned))
     kept = [
         block
@@ -150,8 +232,39 @@ def _others(pattern: re.Pattern[str], text: str, known: set[str]) -> list[str]:
     return [match[0] for match in pattern.finditer(text) if match[1] not in known]
 
 
+def refresh_operations(
+    root: Path, pending: Sequence[str], files: Sequence[str]
+) -> list[CommitOperationAdd]:
+    """Return the root card and every pool folder's card, re-rendered from ``root``.
+
+    ``root`` is a download of the dataset's ``SMALL_FILES``, ``files`` its file list.
+    """
+    pools = {
+        name: hub_variant(root / name, name)
+        for name in ROOT_POOLS
+        if (root / name).is_dir()
+    }
+    card = refresh_card(
+        (root / "README.md").read_text(encoding="utf-8"),
+        list(pools.values()),
+        pending,
+        files,
+    )
+    return comparison_operations(card) + [
+        CommitOperationAdd(
+            f"{name}/README.md",
+            folder_card(
+                pool,
+                root / name,
+                (root / name / "README.md").read_text(encoding="utf-8"),
+            ).encode("utf-8"),
+        )
+        for name, pool in pools.items()
+    ]
+
+
 def publish_root_card(pending: Sequence[str]) -> str:  # pragma: no cover
-    """Refresh the live root card in one commit, refused if the card moved meanwhile."""
+    """Refresh every card of the dataset in one commit, refused if it moved since."""
     api = HfApi()
     head = with_backoff(
         lambda: api.repo_info(settings.RESULTS_DATASET, repo_type="dataset").sha
@@ -166,22 +279,16 @@ def publish_root_card(pending: Sequence[str]) -> str:  # pragma: no cover
             )
         )
     )
-    pools = [
-        hub_variant(root / name, name) for name in ROOT_POOLS if (root / name).is_dir()
-    ]
     files = with_backoff(
         lambda: api.list_repo_files(
             settings.RESULTS_DATASET, repo_type="dataset", revision=head
         )
     )
-    card = refresh_card(
-        (root / "README.md").read_text(encoding="utf-8"), pools, pending, files
-    )
     info = api.create_commit(
         settings.RESULTS_DATASET,
         repo_type="dataset",
-        operations=comparison_operations(card),
-        commit_message="Refresh the root card from the published pools",
+        operations=refresh_operations(root, pending, files),
+        commit_message="Refresh the root and folder cards from the published pools",
         parent_commit=head,
     )
     return info.oid

@@ -79,25 +79,25 @@ def test_quality_section_links_the_summary_and_every_boxplot() -> None:
         (
             (
                 "## Pending\n\n- **Text quality audit:** scoring is running.\n"
-                "- **Other run:** still to come.\n\n## Maps\n\nmap\n"
+                "- **Other run:** still to come.\n\n## Limitations\n\nmap\n"
             ),
             (
                 "## Pending\n\n- **Other run:** still to come.\n\n"
-                "## Text quality\n\nNew.\n\n## Maps\n\nmap\n"
+                "## Text quality\n\nNew.\n\n## Limitations\n\nmap\n"
             ),
         ),
         (
-            "## Pending\n\n## Text quality\n\nOld.\n\n## Maps\n",
-            "## Pending\n\n## Text quality\n\nNew.\n\n## Maps\n",
+            "## Pending\n\n## Text quality\n\nOld.\n\n## Limitations\n",
+            "## Pending\n\n## Text quality\n\nNew.\n\n## Limitations\n",
         ),
         (
             (
                 "## Results\n\nTable.\n\n## Text quality\n\nOld.\n\n"
-                "## Pending\n\n- **Run:** later.\n\n## Maps\n\nmap\n"
+                "## Pending\n\n- **Run:** later.\n\n## Limitations\n\nmap\n"
             ),
             (
                 "## Results\n\nTable.\n\n## Pending\n\n- **Run:** later.\n\n"
-                "## Text quality\n\nNew.\n\n## Maps\n\nmap\n"
+                "## Text quality\n\nNew.\n\n## Limitations\n\nmap\n"
             ),
         ),
     ],
@@ -108,8 +108,8 @@ def test_splice_quality_adds_the_section_before_maps_once(
     assert splice_quality(readme, "## Text quality\n\nNew.\n\n") == expected
 
 
-def test_splice_quality_refuses_a_card_without_a_maps_section() -> None:
-    with pytest.raises(ValueError, match="Maps"):
+def test_splice_quality_refuses_a_card_without_a_limitations_section() -> None:
+    with pytest.raises(ValueError, match="Limitations"):
         splice_quality("# Card\n", "## Text quality\n\nNew.\n\n")
 
 

@@ -13,7 +13,7 @@ tags:
 - llm-evaluation
 ---
 
-# GeoReSeT Corpus Assessment: WorldCover, sentences labelled by Gemma 4 E4B-it
+# GeoReSeT Corpus Assessment: WorldCover land cover, corpus sentences: Gemma 4 E4B-it, does not
 
 How well does a language model name the land cover a sentence describes, worldwide? Each sentence is checked against [ESA WorldCover 2021](https://esa-worldcover.org/en/data-access), a 10 m land-cover map of the whole world with eleven classes. This eval is separate from the EUNIS one: it has its own prompt and its own sample.
 

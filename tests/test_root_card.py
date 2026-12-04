@@ -107,8 +107,22 @@ def test_refresh_rewrites_its_own_sections_and_keeps_the_others(
     assert "Stale scores." not in card
     assert "old pending run" not in card
     assert "new pending run" in card
-    assert card.count(FOREIGN_SECTION) == 1
-    assert card.index(FOREIGN_SECTION) < card.index("## Maps")
+    assert card.count("## Translated sentences\n") == 1
+    assert "<summary>Show</summary>\n\nScores on translated text." in card
+    assert card.index("## Translated sentences") < card.index("## Limitations")
+
+
+def test_refresh_drops_the_sections_of_the_earlier_long_card(
+    tmp_path: Path, legend: Legend
+) -> None:
+    live, pools = live_card(tmp_path, legend)
+    old = live.replace(
+        "## Limitations", "## At a glance\n\nOld table.\n\n## Limitations"
+    )
+
+    card = refresh_card(old, pools, [], FILES)
+
+    assert "## At a glance" not in card
 
 
 def test_refresh_keeps_configs_written_by_other_runs(
