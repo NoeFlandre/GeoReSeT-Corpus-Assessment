@@ -23,6 +23,11 @@ from georeset_corpus_assessment.breakdown import BY_SOURCE, GOLD_LABELS, read_br
 from georeset_corpus_assessment.card import KnnResults, PlaceResults
 from georeset_corpus_assessment.comparison import Variant, render_comparison
 from georeset_corpus_assessment.hub import with_backoff
+from georeset_corpus_assessment.landscape import (
+    LANDSCAPE_GOLD,
+    LANDSCAPE_SCORES,
+    read_landscape,
+)
 from georeset_corpus_assessment.publish import (
     KNN_DIR,
     PLACES_DIR,
@@ -71,6 +76,8 @@ SMALL_FILES = [
     f"*/{POLYGON_MAP}",
     f"*/{BY_SOURCE}",
     f"*/{GOLD_LABELS}",
+    f"*/{LANDSCAPE_SCORES}",
+    f"*/{LANDSCAPE_GOLD}",
 ]
 _SECTION = re.compile(r"^## ([^\n]+)\n.*?(?=^## |\Z)", re.DOTALL | re.MULTILINE)
 _CONFIG = re.compile(r"^- config_name: (\S+)\n(?:  .*\n)*", re.MULTILINE)
@@ -103,6 +110,7 @@ def hub_variant(folder: Path, name: str | None = None) -> Variant:
         captioner=record.get("captioner", ""),
         sentences=record.get("sentences", "original"),
         breakdown=read_breakdown(folder),
+        landscape=read_landscape(folder),
     )
 
 

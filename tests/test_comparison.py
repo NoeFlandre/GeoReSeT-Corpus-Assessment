@@ -7,6 +7,7 @@ import polars as pl
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import breakdown
 from georeset_corpus_assessment.comparison import Variant, render_comparison
+from georeset_corpus_assessment.landscape import landscape
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.publish import HERO
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
@@ -401,3 +402,61 @@ def test_at_a_glance_leaves_out_the_matched_control_pools(legend: Legend) -> Non
 
     row = glance.split("| EUNIS habitats, corpus sentences | ")[1].split("\n")[0]
     assert row.startswith("1 | LFM2.5-2.6B, describes land use |")
+
+
+def landscaped(legend: Legend) -> Variant:
+    """Return a photo pool with its tables per landscape-score bin."""
+    rows = make_results(legend)
+    knn = rows.select("id", "gold_identifiers", "predicted").join(
+        pl.DataFrame({"k": [1, 5]}), how="cross"
+    )
+    scores = pl.DataFrame({"id": ["s0", "s1", "s2"], "score": [0.9, 0.5, 0.1]})
+    return replace(
+        make_variant(legend, "photos", 50),
+        places=None,
+        folder="eunis/photos/gemma/",
+        unit="photo",
+        captioner="gemma",
+        landscape=landscape(rows, knn, scores, legend),
+    )
+
+
+def test_photo_scores_are_given_per_landscape_third(legend: Legend) -> None:
+    text = render_comparison([landscaped(legend)])
+
+    assert "### Scores by landscape score" in text
+    assert "google/siglip2-base-patch16-224" in text
+    assert "![" in text
+    assert "(assets/landscape.png)" in text
+    assert (
+        "| Pool | Third | Landscape scores | Photos | Micro F1 | Macro F1 "
+        "| Gold classes | Neighbour photos | Neighbour micro F1 "
+        "| Neighbour macro F1 |"
+    ) in text
+    # s2 has the lowest score and is a miss; s0 has the highest and is a hit.
+    assert (
+        "| Gemma 4 E4B-it captions | bottom | 1.0e-01 to 1.0e-01 | 1 † "
+        "| _0.000 [0.000, 0.000]_ |"
+    ) in text
+    assert "|  | top | 9.0e-01 to 9.0e-01 | 1 † | _1.000 [1.000, 1.000]_ |" in text
+    assert "not reweighted" in text
+
+
+def test_landscape_tables_are_dataset_configs(legend: Legend) -> None:
+    text = render_comparison([landscaped(legend)])
+
+    assert (
+        "- config_name: eunis-photos-gemma-landscape-metrics\n"
+        "  data_files: eunis/photos/gemma/landscape/metrics.parquet\n"
+        "- config_name: eunis-photos-gemma-landscape-gold-labels\n"
+        "  data_files: eunis/photos/gemma/landscape/gold_labels.parquet\n"
+    ) in text
+
+
+def test_pools_without_landscape_tables_have_no_landscape_section(
+    legend: Legend,
+) -> None:
+    text = render_comparison([make_variant(legend, "yes", 10)])
+
+    assert "### Scores by landscape score" not in text
+    assert "-landscape-" not in text

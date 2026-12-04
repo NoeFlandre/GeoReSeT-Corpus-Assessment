@@ -31,6 +31,10 @@ PHOTO_DATASET = "NoeFlandre/GeoReSeT-geotagged-photos"
 # The photo tables were fetched by their pre-renumber names; read and cite this
 # revision so later renames and deletes on `main` cannot change the inputs.
 PHOTO_DATASET_REVISION = "67fb36de102a1f0c49e1a011dafeb5fde3a30795"
+# The photos' landscape scores are read after the shard renumber, where they sit in
+# a few thousand files instead of about 19,000, so one download stays well under the
+# Hub's request limits. Photos are joined by platform and id, which do not change.
+PHOTO_SCORES_REVISION = "4e691a2fc5e8e1407ff6ec49c28b3512b8f17068"
 
 
 MODEL_ID = "Qwen/Qwen3.5-9B"

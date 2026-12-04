@@ -20,6 +20,8 @@
   them or hold an older layout, in one commit (CPU job).
 - ``rescore``: add the bootstrap intervals to the score tables and cards of the
   published pools that lack them, from their own answers, in one commit (CPU job).
+- ``landscape``: score the photo evals per landscape-score bin, draw their chart and
+  publish both, in one commit (CPU job).
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
 - ``quality report``: summary table and boxplots of the scores (CPU job).
 """
@@ -78,6 +80,12 @@ from georeset_corpus_assessment.knn import (
     vectors_by_key,
     with_parent,
 )
+from georeset_corpus_assessment.landscape import (
+    landscape,
+    photo_scores,
+    write_landscape,
+)
+from georeset_corpus_assessment.landscape_figure import render_landscape_figure
 from georeset_corpus_assessment.legend import Legend, load_legend
 from georeset_corpus_assessment.photos import (
     CAPTIONERS,
@@ -135,7 +143,11 @@ from georeset_corpus_assessment.quality_hub import (
 )
 from georeset_corpus_assessment.record import RECORD_FILE, RunRecord, write_record
 from georeset_corpus_assessment.rescore import folders_to_rescore, rescore
-from georeset_corpus_assessment.root_card import hub_variant, publish_root_card
+from georeset_corpus_assessment.root_card import (
+    ROOT_POOLS,
+    hub_variant,
+    publish_root_card,
+)
 from georeset_corpus_assessment.sampling import matched_order, round_robin
 from georeset_corpus_assessment.scoring import Summary, top_languages
 from georeset_corpus_assessment.search import GpuNearest
@@ -364,6 +376,17 @@ def _add_publish_commands(commands: argparse._SubParsersAction) -> None:
         root=False,
     )
     backfill.add_argument("--snapshot", type=Path, required=True)
+    landscaped = _command(
+        commands,
+        "landscape",
+        "Score the photo evals per landscape-score bin and publish, one commit",
+        _landscape,
+        root=False,
+    )
+    landscaped.add_argument("--snapshot", type=Path, required=True)
+    landscaped.add_argument(
+        "--scores", type=Path, required=True, help="Local copy of the photo scores"
+    )
     rescored = _command(
         commands,
         "rescore",
@@ -1196,6 +1219,83 @@ def _breakdowns(args: argparse.Namespace) -> None:  # pragma: no cover
         uploads,
         "Add per-source scores with intervals and gold class counts",
         parent=head,
+    )
+
+
+PHOTO_POOLS = tuple(name for name in ROOT_POOLS if "/photos/" in name)
+# The published files a landscape run reads from each photo pool.
+PHOTO_POOL_FILES = (
+    "summary.json",
+    "metrics.parquet",
+    PREDICTIONS,
+    f"{KNN_DIR}/{PREDICTIONS}",
+    f"{KNN_DIR}/metrics.parquet",
+    f"{KNN_DIR}/regions.parquet",
+)
+
+
+def _landscape(args: argparse.Namespace) -> None:  # pragma: no cover
+    # One download of the photo pools and of the scores, then one commit.
+    head = _snapshot(
+        args.snapshot,
+        [f"{name}/{path}" for name in PHOTO_POOLS for path in PHOTO_POOL_FILES],
+    )
+    ids = pl.concat(
+        pl.read_parquet(args.snapshot / name / PREDICTIONS, columns=["id"])["id"]
+        for name in PHOTO_POOLS
+    ).unique()
+    scores = _photo_scores(args.scores, ids)
+    legends = _legends(args.snapshot)
+    written = _write_landscapes(args.snapshot, scores, legends)
+    pools = [hub_variant(args.snapshot / name, name) for name in PHOTO_POOLS]
+    written.append(render_landscape_figure(pools, args.snapshot))
+    _commit(
+        [
+            CommitOperationAdd(path.relative_to(args.snapshot).as_posix(), str(path))
+            for path in written
+        ],
+        "Score the photo evals per landscape-score bin",
+        parent=head,
+    )
+
+
+def _write_landscapes(
+    snapshot: Path, scores: pl.DataFrame, legends: dict[str, Legend]
+) -> list[Path]:  # pragma: no cover
+    """Score each photo pool per landscape-score bin and write its tables into it."""
+    written = []
+    for name in PHOTO_POOLS:
+        folder = snapshot / name
+        model, knn_answers = read_answers(
+            folder / PREDICTIONS, folder / KNN_DIR / PREDICTIONS
+        )
+        print(f"{name}: {model.height:,} photos")  # noqa: T201
+        legend = legends[_published_record(folder).task]
+        tables = landscape(model, knn_answers, scores, legend)
+        written += write_landscape(folder, tables)
+    return written
+
+
+def _photo_scores(folder: Path, ids: pl.Series) -> pl.DataFrame:  # pragma: no cover
+    """Download the photos' landscape scores once; keep those of the ``ids`` photos.
+
+    The scores cover about 80 million photos, so each shard is cut down as it is read.
+    """
+    with_backoff(
+        lambda: snapshot_download(
+            settings.PHOTO_DATASET,
+            repo_type="dataset",
+            revision=settings.PHOTO_SCORES_REVISION,
+            allow_patterns=["scores/*"],
+            local_dir=folder,
+            max_workers=4,
+        )
+    )
+    return pl.concat(
+        photo_scores(
+            pl.read_parquet(path, columns=["platform", "photo_id", "score_landscape"])
+        ).filter(pl.col("id").is_in(ids.implode()))
+        for path in sorted((folder / "scores").rglob("*.parquet"))
     )
 
 

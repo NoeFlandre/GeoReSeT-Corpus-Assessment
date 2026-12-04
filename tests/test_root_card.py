@@ -13,6 +13,12 @@ from georeset_corpus_assessment.breakdown import (
     write_breakdown,
 )
 from georeset_corpus_assessment.comparison import render_comparison
+from georeset_corpus_assessment.landscape import (
+    LANDSCAPE_GOLD,
+    LANDSCAPE_SCORES,
+    landscape,
+    write_landscape,
+)
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.root_card import SMALL_FILES, hub_variant, refresh_card
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
@@ -168,3 +174,20 @@ def test_refresh_drops_a_carried_over_config_whose_files_are_gone(
     front = card.split("\n---\n", 1)[0]
     assert "landuse-yes-lfm-metrics" not in front
     assert FOREIGN_CONFIG in front
+
+
+def test_a_hub_folder_reads_back_its_landscape_tables(
+    tmp_path: Path, legend: Legend
+) -> None:
+    folder = tmp_path / "photos"
+    write_folder(folder, legend, places=False)
+    assert hub_variant(folder).landscape is None
+    rows = make_results(legend)
+    scores = rows.select("id", score=pl.lit(0.5))
+    write_landscape(folder, landscape(rows, None, scores, legend))
+
+    pool = hub_variant(folder)
+
+    assert pool.landscape is not None
+    assert f"*/{LANDSCAPE_SCORES}" in SMALL_FILES
+    assert f"*/{LANDSCAPE_GOLD}" in SMALL_FILES

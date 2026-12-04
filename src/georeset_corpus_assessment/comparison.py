@@ -32,6 +32,13 @@ from georeset_corpus_assessment.card import (
 )
 from georeset_corpus_assessment.embedding import MODEL_ID as EMBEDDING_MODEL
 from georeset_corpus_assessment.knn import KS, SPLIT_RESOLUTION, TEST_SHARE, VOTE_SHARE
+from georeset_corpus_assessment.landscape import (
+    LANDSCAPE_DIR,
+    LANDSCAPE_FIGURE,
+    LANDSCAPE_GOLD,
+    LANDSCAPE_SCORES,
+    SCORE_MODEL,
+)
 from georeset_corpus_assessment.photos import CAPTIONERS
 from georeset_corpus_assessment.prompt import PROMPT_VERSION, WORLDCOVER_VERSION
 from georeset_corpus_assessment.publish import (
@@ -51,6 +58,7 @@ if TYPE_CHECKING:
 
     from georeset_corpus_assessment.breakdown import Breakdown
     from georeset_corpus_assessment.card import KnnResults, PlaceResults
+    from georeset_corpus_assessment.landscape import Landscape
     from georeset_corpus_assessment.scoring import Summary
 
 CONFIG_FILES = (
@@ -63,6 +71,8 @@ CONFIG_FILES = (
     ("places-metrics", f"{PLACES_DIR}/metrics.parquet"),
     ("by-source", BY_SOURCE),
     ("gold-labels", GOLD_LABELS),
+    ("landscape-metrics", LANDSCAPE_SCORES),
+    ("landscape-gold-labels", LANDSCAPE_GOLD),
 )
 # The evals, in card order: (task, unit, heading).
 EVALS = (
@@ -96,6 +106,7 @@ class Variant:
     ``knn`` and ``places`` are ``None`` for a run that only has the model experiment.
     ``folder`` is the pool's folder on the Hub; empty means the land-use pool's.
     ``breakdown`` holds its scores per source and gold class counts, once computed.
+    ``landscape`` holds a photo pool's scores per landscape-score bin, once computed.
     """
 
     landuse: str
@@ -112,6 +123,7 @@ class Variant:
     captioner: str = ""
     sentences: str = "original"
     breakdown: Breakdown | None = None
+    landscape: Landscape | None = None
 
     @property
     def prefix(self) -> str:
@@ -232,7 +244,7 @@ No language model: a test text takes the classes of its k most similar texts **f
 ## Results
 
 {results_section(pools)}
-{relevance_section(pools)}{breakdown_section(pools)}{added}{pending_section(pending)}
+{relevance_section(pools)}{breakdown_section(pools)}{landscape_section(pools)}{added}{pending_section(pending)}
 ## Maps
 
 Where each sample was drawn from: the texts per H3 cell, the places (polygons) the sentences are about, and, for nearest neighbours, the neighbour and test regions.
@@ -373,6 +385,85 @@ How often each level-1 class is the truth in each pool's whole sample: share of 
 """
 
 
+# The landscape-score thirds, lowest scores first.
+THIRDS = ("bottom", "middle", "top")
+
+
+def landscape_section(pools: list[Variant]) -> str:
+    """Return the photo scores per landscape-score third, or nothing.
+
+    Only photo pools whose tables are computed are shown.
+    """
+    groups = _evals([pool for pool in pools if pool.landscape is not None])
+    if not groups:
+        return ""
+    return f"""
+### Scores by landscape score
+
+Does a caption say more about the land when its photo shows the land? Every photo has a landscape score from [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}), as published with the [photos](https://huggingface.co/datasets/{settings.PHOTO_DATASET}): high for open views of the land, low for close-ups, people, text and maps. Each eval's sample is ranked by that score and cut into thirds of equal size, and each third is scored on its own, as a slice of the runs above. The thirds are not reweighted to one class mix: `Gold classes` gives each third's most frequent level-1 classes, so a gap between thirds can come from easier classes as well as from better captions. Nearest neighbours are at the k of the table above, on their own test photos. † marks a slice of fewer than {SMALL_SLICE} photos. The chart gives micro F1 per tenth of the sample; every level, k and tenth is in each folder's `{LANDSCAPE_SCORES}`, and every class of every part in `{LANDSCAPE_GOLD}`.
+
+![Micro F1 at level 1 of each tenth of the photos, from the lowest landscape scores to the highest, per eval, captioner and method.]({LANDSCAPE_FIGURE})
+
+{_per_eval(groups, landscape_table)}
+"""
+
+
+def landscape_table(pools: list[Variant]) -> str:
+    """Return each photo pool's level-1 scores per landscape third."""
+    rows = [
+        row
+        for pool in pools
+        if pool.landscape is not None
+        for row in _third_rows(pool, pool.landscape)
+    ]
+    return markdown_table(
+        [
+            "Pool",
+            "Third",
+            "Landscape scores",
+            "Photos",
+            "Micro F1",
+            "Macro F1",
+            "Gold classes",
+            "Neighbour photos",
+            "Neighbour micro F1",
+            "Neighbour macro F1",
+        ],
+        rows,
+    )
+
+
+def _third_rows(pool: Variant, tables: Landscape) -> list[list[str]]:
+    thirds = tables.scores.filter(pl.col("binning") == "tercile", pl.col("level") == 1)
+    gold = tables.gold.filter(
+        pl.col("binning") == "tercile",
+        pl.col("sample") == "model",
+        pl.col("level") == 1,
+    )
+    knn = (
+        thirds.filter(
+            pl.col("method") == "knn", pl.col("k") == best_k(pool.knn.metrics)
+        )
+        if pool.knn is not None
+        else thirds.clear()
+    )
+    return [
+        [
+            _pool_name(pool) if index == 0 else "",
+            THIRDS[row["bin"] - 1],
+            f"{row['score_low']:.1e} to {row['score_high']:.1e}",
+            *_slice(row),
+            _gold_mix(gold.filter(pl.col("bin") == row["bin"])),
+            *_slice(
+                next(iter(knn.filter(pl.col("bin") == row["bin"]).to_dicts()), None)
+            ),
+        ]
+        for index, row in enumerate(
+            thirds.filter(pl.col("method") == "model").to_dicts()
+        )
+    ]
+
+
 def _per_eval(
     groups: list[tuple[str, list[Variant]]], table: Callable[[list[Variant]], str]
 ) -> str:
@@ -408,7 +499,7 @@ def _source_rows(pool: Variant, tables: Breakdown) -> list[list[str]]:
     model = level_one.filter(pl.col("method") == "model")
     knn = (
         level_one.filter(
-            pl.col("method") == "knn", pl.col("k") == _best_k(pool.knn.metrics)
+            pl.col("method") == "knn", pl.col("k") == best_k(pool.knn.metrics)
         )
         if pool.knn is not None
         else level_one.clear()
@@ -633,7 +724,7 @@ def _pool_rows(pool: Variant, levels: tuple[int, ...]) -> list[list[str]]:
         ("Baseline: most common class", full, "baseline_"),
     ]
     if pool.knn is not None:
-        k = _best_k(pool.knn.metrics)
+        k = best_k(pool.knn.metrics)
         methods.append((f"Nearest neighbours, k={k}", _at_k(pool.knn.metrics, k), ""))
         if pool.places is not None:
             places = pool.places.metrics.filter(pl.col("bucket") == "all")
@@ -653,7 +744,8 @@ def _pool_rows(pool: Variant, levels: tuple[int, ...]) -> list[list[str]]:
     ]
 
 
-def _best_k(metrics: pl.DataFrame) -> int:
+def best_k(metrics: pl.DataFrame) -> int:
+    """Return the k with the best micro F1 at level 1, the smallest on a tie."""
     level_one = metrics.filter(pl.col("level") == 1)
     return int(level_one.sort(["micro_f1", "k"], descending=[True, False])["k"][0])
 
@@ -728,6 +820,7 @@ def _config_files(variant: Variant) -> list[tuple[str, str]]:
         KNN_DIR: variant.knn is not None,
         PLACES_DIR: variant.places is not None,
         BREAKDOWN_DIR: variant.breakdown is not None,
+        LANDSCAPE_DIR: variant.landscape is not None,
     }
     return [item for item in CONFIG_FILES if has.get(item[1].rpartition("/")[0], True)]
 
