@@ -79,7 +79,7 @@ def vector_files(root: Path) -> list[Path]:
 
 
 def read_vectors(root: Path) -> pl.DataFrame:
-    """Return every vector of a root as one table, from the merged file or the shards."""
+    """Return every vector of a root as one table: the merged file or the shards."""
     files = vector_files(root)
     return pl.concat([pl.read_parquet(p) for p in files], how="vertical")
 

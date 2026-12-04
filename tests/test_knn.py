@@ -1,7 +1,7 @@
-import h3
-import numpy as np
 from pathlib import Path
 
+import h3
+import numpy as np
 import polars as pl
 import pytest
 
