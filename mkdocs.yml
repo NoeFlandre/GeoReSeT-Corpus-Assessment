@@ -1,5 +1,7 @@
 site_name: GeoReSeT Corpus Assessment
 site_description: Corpus assessment tooling for the GeoReSeT project
+site_url: https://noeflandre.github.io/GeoReSeT-Corpus-Assessment/
+repo_url: https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment
 theme:
   name: material
   features:
@@ -10,6 +12,7 @@ nav:
   - Code quality: code-quality.md
   - EUNIS evaluation: evaluation.md
   - Status and handoff: status.md
+  - Abaca helper: abaca.md
 markdown_extensions:
   - admonition
   - pymdownx.details
