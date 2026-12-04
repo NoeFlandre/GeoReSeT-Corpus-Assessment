@@ -67,6 +67,20 @@ on abaca too (`scripts/g5k/check.sh`).
    languages, nearest neighbours, places), refuses a pool whose point scores do
    not come out as published, rewrites the score tables of its card in place, and
    commits once. Run `refresh-card` after it.
+   `georeset-assess landscape --snapshot <dir> --scores <dir>` slices the four
+   photo pools by each photo's SigLIP2 landscape score (`scores/` of the photo
+   dataset, `google/siglip2-base-patch16-224`, read at
+   `settings.PHOTO_SCORES_REVISION`). Each pool's sample is ranked by score and cut
+   into thirds and tenths of equal size; each part is scored like a source slice
+   (micro and macro F1 with 95% intervals, model and neighbours at every k) into
+   `landscape/metrics.parquet`, with its class mix, not reweighted, in
+   `landscape/gold_labels.parquet`. The command draws `assets/landscape.png` (micro
+   F1 per tenth) and commits it with the tables, refused if the dataset moved
+   meanwhile. It runs on any machine with a few GB of memory: one download of the
+   scores (about 1.3 GB) and of the photo answers. Then
+   `georeset-assess landscape-cards --snapshot <dir>` adds a "Landscape score"
+   section (each third's scores and class mix) to each photo pool's card, and
+   `refresh-card` adds the chart and a one-line takeaway to the root card.
 6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):
    every map of every folder is drawn by one function (`worldmap.plot`), in one
    design: a dark plate carrée frame with the 2:1 shape of the world, the title

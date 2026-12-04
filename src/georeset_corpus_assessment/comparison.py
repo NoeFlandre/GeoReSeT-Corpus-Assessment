@@ -32,6 +32,13 @@ from georeset_corpus_assessment.card import (
 )
 from georeset_corpus_assessment.embedding import MODEL_ID as EMBEDDING_MODEL
 from georeset_corpus_assessment.knn import KS, SPLIT_RESOLUTION, TEST_SHARE, VOTE_SHARE
+from georeset_corpus_assessment.landscape import (
+    LANDSCAPE_DIR,
+    LANDSCAPE_FIGURE,
+    LANDSCAPE_GOLD,
+    LANDSCAPE_SCORES,
+    SCORE_MODEL,
+)
 from georeset_corpus_assessment.photos import CAPTIONERS
 from georeset_corpus_assessment.prompt import PROMPT_VERSION, WORLDCOVER_VERSION
 from georeset_corpus_assessment.publish import (
@@ -51,6 +58,7 @@ if TYPE_CHECKING:
 
     from georeset_corpus_assessment.breakdown import Breakdown
     from georeset_corpus_assessment.card import KnnResults, PlaceResults
+    from georeset_corpus_assessment.landscape import Landscape
     from georeset_corpus_assessment.scoring import Summary
 
 CONFIG_FILES = (
@@ -63,6 +71,8 @@ CONFIG_FILES = (
     ("places-metrics", f"{PLACES_DIR}/metrics.parquet"),
     ("by-source", BY_SOURCE),
     ("gold-labels", GOLD_LABELS),
+    ("landscape-metrics", LANDSCAPE_SCORES),
+    ("landscape-gold-labels", LANDSCAPE_GOLD),
 )
 # The evals, in card order: (task, unit, heading).
 EVALS = (
@@ -96,6 +106,7 @@ class Variant:
     ``knn`` and ``places`` are ``None`` for a run that only has the model experiment.
     ``folder`` is the pool's folder on the Hub; empty means the land-use pool's.
     ``breakdown`` holds its scores per source and gold class counts, once computed.
+    ``landscape`` holds a photo pool's scores per landscape-score bin, once computed.
     """
 
     landuse: str
@@ -112,6 +123,7 @@ class Variant:
     captioner: str = ""
     sentences: str = "original"
     breakdown: Breakdown | None = None
+    landscape: Landscape | None = None
 
     @property
     def prefix(self) -> str:
@@ -232,7 +244,7 @@ No language model: a test text takes the classes of its k most similar texts **f
 ## Results
 
 {results_section(pools)}
-{relevance_section(pools)}{breakdown_section(pools)}{added}{pending_section(pending)}
+{relevance_section(pools)}{breakdown_section(pools)}{landscape_section(pools)}{added}{pending_section(pending)}
 ## Maps
 
 Where each sample was drawn from: the texts per H3 cell, the places (polygons) the sentences are about, and, for nearest neighbours, the neighbour and test regions.
@@ -373,6 +385,92 @@ How often each level-1 class is the truth in each pool's whole sample: share of 
 """
 
 
+# The landscape-score thirds, lowest scores first.
+THIRDS = ("bottom", "middle", "top")
+
+
+def landscape_section(pools: list[Variant]) -> str:
+    """Return the chart of photo scores per landscape-score tenth, or nothing.
+
+    One line gives the gap between the top and the bottom third; each photo pool's
+    own card has the table, with each third's class mix.
+    """
+    shown = [pool.landscape for pool in pools if pool.landscape is not None]
+    if not shown:
+        return ""
+    gaps = [_third_gap(tables) for tables in shown]
+    return f"""
+### Scores by landscape score
+
+Does a caption say more about the land when its photo shows the land? Photos are ranked by their [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}) landscape score: from the third with the lowest scores to the third with the highest, language-model micro F1 at level 1 moves by {min(gaps):+.3f} to {max(gaps):+.3f} across the {len(shown)} photo pools. The thirds are not reweighted, and their classes differ (more built-up land at the bottom, more vegetation at the top): each photo folder's card gives the table and each third's class mix.
+
+![Micro F1 at level 1 of each tenth of the photos, from the lowest landscape scores to the highest, per eval, captioner and method.]({LANDSCAPE_FIGURE})
+"""
+
+
+def _third_gap(tables: Landscape) -> float:
+    """Return the model's level-1 micro F1 in the top third minus the bottom one."""
+    thirds = _thirds(tables).filter(pl.col("method") == "model").sort("bin")
+    return thirds["micro_f1"][-1] - thirds["micro_f1"][0]
+
+
+def _thirds(tables: Landscape) -> pl.DataFrame:
+    return tables.scores.filter(pl.col("binning") == "tercile", pl.col("level") == 1)
+
+
+def pool_landscape_section(pool: Variant, tables: Landscape) -> str:
+    """Return a photo pool's own section: its scores and class mix per third."""
+    return f"""## Landscape score
+
+Each photo has a landscape score from [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}), as published with the [photos](https://huggingface.co/datasets/{settings.PHOTO_DATASET}): high for open views of the land, low for close-ups, people, text and maps. The sample is ranked by that score and cut into thirds of equal size, each scored on its own (micro and macro F1 at level 1, 95% intervals). The thirds are not reweighted to one class mix: `Gold classes` gives each third's most frequent classes, so a gap between thirds can come from easier classes as well as from better captions. Nearest neighbours are at the k with the best micro F1, on their own test photos. Every level, k and tenth is in `{LANDSCAPE_SCORES}`, every class of every part in `{LANDSCAPE_GOLD}`.
+
+{_third_table(pool, tables)}
+
+"""
+
+
+def _third_table(pool: Variant, tables: Landscape) -> str:
+    gold = tables.gold.filter(
+        pl.col("binning") == "tercile",
+        pl.col("sample") == "model",
+        pl.col("level") == 1,
+    )
+    thirds = _thirds(tables)
+    knn = (
+        thirds.filter(
+            pl.col("method") == "knn", pl.col("k") == best_k(pool.knn.metrics)
+        )
+        if pool.knn is not None
+        else thirds.clear()
+    )
+    rows = [
+        [
+            THIRDS[row["bin"] - 1],
+            f"{row['score_low']:.1e} to {row['score_high']:.1e}",
+            *_slice(row),
+            _gold_mix(gold.filter(pl.col("bin") == row["bin"])),
+            *_slice(
+                next(iter(knn.filter(pl.col("bin") == row["bin"]).to_dicts()), None)
+            ),
+        ]
+        for row in thirds.filter(pl.col("method") == "model").to_dicts()
+    ]
+    return markdown_table(
+        [
+            "Third",
+            "Landscape scores",
+            "Photos",
+            "Micro F1",
+            "Macro F1",
+            "Gold classes",
+            "Neighbour photos",
+            "Neighbour micro F1",
+            "Neighbour macro F1",
+        ],
+        rows,
+    )
+
+
 def _per_eval(
     groups: list[tuple[str, list[Variant]]], table: Callable[[list[Variant]], str]
 ) -> str:
@@ -408,7 +506,7 @@ def _source_rows(pool: Variant, tables: Breakdown) -> list[list[str]]:
     model = level_one.filter(pl.col("method") == "model")
     knn = (
         level_one.filter(
-            pl.col("method") == "knn", pl.col("k") == _best_k(pool.knn.metrics)
+            pl.col("method") == "knn", pl.col("k") == best_k(pool.knn.metrics)
         )
         if pool.knn is not None
         else level_one.clear()
@@ -568,15 +666,15 @@ def splice_quality(readme: str, section: str) -> str:
     return splice_section(kept, section)
 
 
-def splice_section(readme: str, section: str) -> str:
-    """Return a published root card with ``section`` placed before its maps.
+def splice_section(readme: str, section: str, anchor: str = "Maps") -> str:
+    """Return a published card with ``section`` placed before its ``anchor`` section.
 
-    The maps section ends every root card, so it is the anchor. An earlier copy
-    of the section (same ``## `` heading) is replaced. Every other section of the
-    card is kept as it is.
+    The maps section ends every root card, so it is the default anchor. An earlier
+    copy of the section (same ``## `` heading) is replaced. Every other section of
+    the card is kept as it is.
     """
-    if "\n## Maps\n" not in readme:
-        message = "the card has no Maps section to splice before"
+    if f"\n## {anchor}\n" not in readme:
+        message = f"the card has no {anchor} section to splice before"
         raise ValueError(message)
     heading = section.splitlines()[0]
     without_old = re.sub(
@@ -585,7 +683,7 @@ def splice_section(readme: str, section: str) -> str:
         readme,
         flags=re.DOTALL | re.MULTILINE,
     )
-    return without_old.replace("\n## Maps\n", f"\n{section}## Maps\n", 1)
+    return without_old.replace(f"\n## {anchor}\n", f"\n{section}## {anchor}\n", 1)
 
 
 def pending_section(pending: Sequence[str]) -> str:
@@ -633,7 +731,7 @@ def _pool_rows(pool: Variant, levels: tuple[int, ...]) -> list[list[str]]:
         ("Baseline: most common class", full, "baseline_"),
     ]
     if pool.knn is not None:
-        k = _best_k(pool.knn.metrics)
+        k = best_k(pool.knn.metrics)
         methods.append((f"Nearest neighbours, k={k}", _at_k(pool.knn.metrics, k), ""))
         if pool.places is not None:
             places = pool.places.metrics.filter(pl.col("bucket") == "all")
@@ -653,7 +751,8 @@ def _pool_rows(pool: Variant, levels: tuple[int, ...]) -> list[list[str]]:
     ]
 
 
-def _best_k(metrics: pl.DataFrame) -> int:
+def best_k(metrics: pl.DataFrame) -> int:
+    """Return the k with the best micro F1 at level 1, the smallest on a tie."""
     level_one = metrics.filter(pl.col("level") == 1)
     return int(level_one.sort(["micro_f1", "k"], descending=[True, False])["k"][0])
 
@@ -728,6 +827,7 @@ def _config_files(variant: Variant) -> list[tuple[str, str]]:
         KNN_DIR: variant.knn is not None,
         PLACES_DIR: variant.places is not None,
         BREAKDOWN_DIR: variant.breakdown is not None,
+        LANDSCAPE_DIR: variant.landscape is not None,
     }
     return [item for item in CONFIG_FILES if has.get(item[1].rpartition("/")[0], True)]
 
