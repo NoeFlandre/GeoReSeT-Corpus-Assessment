@@ -258,15 +258,24 @@ def build_sets(
     legend: Legend,
     area: frozenset[str],
 ) -> Sets:
-    """Split by region and attach each sentence's vector from ``vectors``."""
+    """Split by region and attach each sentence's vector from ``vectors``.
+
+    Every test text needs a vector: one without would leave the test set silently
+    smaller than the sample's texts in the test regions, so it is refused, and
+    ``knn-embed`` must run first. Neighbours without one are only counted.
+    """
     pool, order = _with_gold(pool, legend), _with_gold(order, legend)
     parts = split(pool, order, area)
     filled = fill_by_text(pool.select("id", "text"), vectors)
     train, test = parts.train.join(filled, on="id"), parts.test.join(filled, on="id")
+    missing = parts.test.height - test.height
+    if missing:
+        noun = "text has" if missing == 1 else "texts have"
+        message = f"{missing:,} test {noun} no vector: run knn-embed first"
+        raise ValueError(message)
     test_area = with_parent(pool).filter(pl.col("parent").is_in(list(area)))
     summary = {
         "test_sentences": test.height,
-        "test_without_vector": parts.test.height - test.height,
         "train_sentences": train.height,
         "train_dropped_copies": parts.dropped_copies,
         "train_without_vector": parts.train.height - train.height,
