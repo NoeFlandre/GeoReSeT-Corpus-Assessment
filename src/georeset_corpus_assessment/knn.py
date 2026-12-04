@@ -24,6 +24,8 @@ from georeset_corpus_assessment.sampling import stable_key
 from georeset_corpus_assessment.scoring import most_frequent_gold, score_rows
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from collections.abc import Iterable, Sequence
 
     from georeset_corpus_assessment.legend import Legend
@@ -67,6 +69,19 @@ def split(pool: pl.DataFrame, order: pl.DataFrame, area: frozenset[str]) -> Spli
     outside = with_parent(pool).filter(~in_test)
     train = outside.filter(~pl.col("text").is_in(test["text"].unique().to_list()))
     return Split(train, test, outside.height - train.height)
+
+
+def vector_files(root: Path) -> list[Path]:
+    """Return the vector files of a root: the merged file, else its shards in order."""
+    merged = root / "vectors.parquet"
+    if merged.exists():
+        return [merged]
+    return sorted(root.glob("vectors-shard-*-of-*.parquet"))
+
+
+def read_vectors(root: Path) -> pl.DataFrame:
+    """Return every vector of a root as one table, from the merged file or the shards."""
+    return pl.concat([pl.read_parquet(p) for p in vector_files(root)], how="vertical")
 
 
 def vectors_by_key(keys: pl.DataFrame, stored: pl.DataFrame) -> pl.DataFrame:

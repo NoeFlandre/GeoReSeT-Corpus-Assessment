@@ -58,6 +58,7 @@ from georeset_corpus_assessment.engine import max_num_seqs
 from georeset_corpus_assessment.g5k import CommandError, Grid, home_relative
 from georeset_corpus_assessment.hub import with_backoff
 from georeset_corpus_assessment.knn import (
+    read_vectors,
     TEST_SHARE,
     Sets,
     build_sets,
@@ -686,7 +687,7 @@ def _sets(root: Path, legend: Legend) -> Sets:  # pragma: no cover
     return build_sets(
         pool,
         pl.read_parquet(root / "order.parquet"),
-        pl.read_parquet(root / "vectors.parquet"),
+        read_vectors(root),
         legend=legend,
         area=choose_test_area(parents, settings.SEED, TEST_SHARE),
     )

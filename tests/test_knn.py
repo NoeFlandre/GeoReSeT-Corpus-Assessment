@@ -172,3 +172,29 @@ def test_vectors_by_key_gives_each_sentence_its_text_vector() -> None:
     stored = pl.DataFrame({"text_sha256": ["k1", "k1"], "vector": [[1.0], [1.0]]})
     found = vectors_by_key(keys, stored)
     assert found.sort("id")["id"].to_list() == ["a", "b"]
+
+
+def test_vector_files_prefer_the_merged_file_then_the_shards(tmp_path: Path) -> None:
+    from georeset_corpus_assessment.knn import vector_files  # noqa: PLC0415
+
+    assert vector_files(tmp_path) == []
+    (tmp_path / "vectors-shard-1-of-2.parquet").write_text("")
+    (tmp_path / "vectors-shard-0-of-2.parquet").write_text("")
+    assert vector_files(tmp_path) == [
+        tmp_path / "vectors-shard-0-of-2.parquet",
+        tmp_path / "vectors-shard-1-of-2.parquet",
+    ]
+    (tmp_path / "vectors.parquet").write_text("")
+    assert vector_files(tmp_path) == [tmp_path / "vectors.parquet"]
+
+
+def test_read_vectors_joins_the_shards_into_one_table(tmp_path: Path) -> None:
+    from georeset_corpus_assessment.knn import read_vectors  # noqa: PLC0415
+
+    pl.DataFrame({"id": ["a", "b"], "vector": [[1.0], [2.0]]}).write_parquet(
+        tmp_path / "vectors-shard-0-of-2.parquet"
+    )
+    pl.DataFrame({"id": ["c"], "vector": [[3.0]]}).write_parquet(
+        tmp_path / "vectors-shard-1-of-2.parquet"
+    )
+    assert sorted(read_vectors(tmp_path)["id"].to_list()) == ["a", "b", "c"]
