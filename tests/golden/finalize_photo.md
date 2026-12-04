@@ -13,7 +13,7 @@ tags:
 - llm-evaluation
 ---
 
-# GeoReSeT Corpus Assessment: WorldCover, photo captions written by LFM3-VL-2B
+# GeoReSeT Corpus Assessment: WorldCover land cover, photo captions: LFM3-VL-2B captions
 
 How much does a photo's caption tell about the land cover under the photo, worldwide? A language model reads one caption and names the [ESA WorldCover 2021](https://esa-worldcover.org/en/data-access) classes it thinks the place has. The model, the prompt and the scoring are the WorldCover sentence eval's, so these numbers can be read beside the sentence runs.
 

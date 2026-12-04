@@ -13,7 +13,7 @@ tags:
 - llm-evaluation
 ---
 
-# GeoReSeT Corpus Assessment: land use = no, labelled by Gemma 4 E4B-it
+# GeoReSeT Corpus Assessment: EUNIS habitats, corpus sentences: Gemma 4 E4B-it, does not
 
 How much does a sentence about a place tell about the habitat there? Three experiments on English sentences from the [GeoReSeT corpus](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus), all checked against the [EUNIS habitat map](https://zenodo.org/records/16985100):
 

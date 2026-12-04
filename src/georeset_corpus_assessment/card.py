@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import polars as pl
@@ -59,6 +59,57 @@ SENTENCES = {
         ),
     ),
 }
+
+
+# The evals, in card order: (task, unit, heading).
+EVALS = (
+    ("eunis", "sentence", "EUNIS habitats, corpus sentences"),
+    ("eunis", "photo", "EUNIS habitats, photo captions"),
+    ("worldcover", "sentence", "WorldCover land cover, corpus sentences"),
+    ("worldcover", "photo", "WorldCover land cover, photo captions"),
+)
+# What a sentence pool's land-use decision means, in the pool's name.
+MEANING = {"yes": "describes land use", "no": "does not"}
+
+
+def eval_heading(task: str, unit: str) -> str:
+    """Return the eval's heading: its map, then corpus sentences or photo captions."""
+    return next(h for t, u, h in EVALS if t == task and u == unit)
+
+
+def pool_name(
+    unit: str,
+    landuse: str,
+    *,
+    labelling_round: str = settings.DEFAULT_ROUND,
+    captioner: str = "",
+    sentences: str = "original",
+) -> str:
+    """Return a pool's name: its captioner, or its labeller, decision and text."""
+    if unit == "photo":
+        return f"{CAPTIONERS[captioner][0]} captions"
+    labeller = settings.LABELLER_NAMES[labelling_round]
+    return f"{labeller}, {MEANING[landuse]}{SENTENCES[sentences][0]}"
+
+
+def card_title(  # noqa: PLR0913
+    task: str,
+    unit: str,
+    landuse: str,
+    *,
+    labelling_round: str = settings.DEFAULT_ROUND,
+    captioner: str = "",
+    sentences: str = "original",
+) -> str:
+    """Return a folder card's title, as the root card names the pool."""
+    name = pool_name(
+        unit,
+        landuse,
+        labelling_round=labelling_round,
+        captioner=captioner,
+        sentences=sentences,
+    )
+    return f"{eval_heading(task, unit)}: {name}"
 
 
 @dataclass(frozen=True)
@@ -250,7 +301,8 @@ def _code_list(classes: list[EunisClass]) -> str:
 
 def knn_table(metrics: pl.DataFrame) -> str:
     """Return one row per k and one for the baseline, micro then macro F1 per level."""
-    header = ["k", "Micro F1 L1", "L2", "L3", "Macro F1 L1", "L2", "L3"]
+    levels = sorted(set(metrics["level"].to_list()))
+    header = ["k", *_level_names("Micro", levels), *_level_names("Macro", levels)]
     rows = [
         [str(k), *_scores(metrics.filter(pl.col("k") == k))]
         for k in sorted(set(metrics["k"].to_list()))
@@ -261,82 +313,149 @@ def knn_table(metrics: pl.DataFrame) -> str:
     return markdown_table(header, rows)
 
 
+def _level_names(metric: str, levels: Sequence[int]) -> list[str]:
+    """Return the column names of one metric: the first names it, then levels."""
+    return [f"{metric} F1 L{levels[0]}", *(f"L{level}" for level in levels[1:])]
+
+
 def _scores(frame: pl.DataFrame, prefix: str = "") -> list[str]:
     """Return micro F1 at every level, then macro F1, of ``prefix`` columns."""
     rows = frame.sort("level").to_dicts()
     return [scored(row, f"{prefix}{metric}_f1") for metric in _F1 for row in rows]
 
 
-def knn_section(knn: KnnResults) -> str:
-    """Return the plain-words section of the nearest-neighbour test."""
+def knn_section(
+    knn: KnnResults, noun: str = "sentence", *, numbered: bool = True
+) -> str:
+    """Return the plain-words section of the nearest-neighbour test.
+
+    ``noun`` is what a text is (sentence or caption). Counts the run did not record,
+    as for a card rebuilt from the Hub, come from the scores and the regions.
+    """
     n = knn.summary
-    cells = n["test_cells"] + n["train_cells"]
-    missing = n["test_without_vector"]
-    note = (
-        f" {missing:,} test sentences have no stored embedding and are left out."
-        if missing
-        else ""
-    )
+    test_cells = n.get("test_cells", int(knn.regions["test"].sum()))
+    cells = n.get("train_cells", knn.regions.height - test_cells) + test_cells
+    heading, test = _knn_framing(knn, noun, numbered=numbered)
+    classes = "habitat classes" if numbered else "classes"
     return f"""
-## Experiment 2: nearest neighbours per sentence
+## {heading}
 
-No language model: each test sentence takes the habitat classes of the most similar sentences **from other regions**.
+No language model: each test {noun} takes the {classes} of the most similar {noun}s **from other regions**.
 
-- **Regions:** the map is cut into H3 hexagons of resolution {SPLIT_RESOLUTION} (about 87,000 km²). {n["test_cells"]} of {cells} hexagons ({TEST_SHARE:.0%}, chosen at random with seed {settings.SEED}) are test regions.
-- **Test:** the {n["test_sentences"]:,} sentences of experiment 1 that lie in test regions.{note}
-- **Neighbours:** the {n["train_sentences"]:,} pool sentences in the other regions. {n["train_dropped_copies"]:,} more were left out because the same text is also in the test, and {n["train_without_vector"]:,} more have no stored embedding.
-- **Similarity:** cosine between the corpus's own sentence embeddings (`microsoft/harrier-oss-v1-0.6b`).
+- **Regions:** the map is cut into H3 hexagons of resolution {SPLIT_RESOLUTION} (about 87,000 km²). {test_cells} of {cells} hexagons ({TEST_SHARE:.0%}, chosen at random with seed {settings.SEED}) are test regions.
+- **Test:** {test}
+{_knn_neighbours(n, noun)}- **Similarity:** cosine between {_vectors(noun)} (`microsoft/harrier-oss-v1-0.6b`).
 - **Vote:** a class is predicted when at least {VOTE_SHARE:.0%} of the k nearest neighbours have it; if none does, the most frequent one is.
 
 {knn_table(knn.metrics)}
 
 ![Neighbour and test regions](assets/knn_split.png)
 
-Files: `knn/predictions.parquet` (classes per test sentence and k), `knn/neighbours.parquet` (the {max(knn.metrics["k"].to_list())} nearest neighbours of each test sentence, with their similarity), `knn/metrics.parquet` (the table above), `knn/regions.parquet` (each hexagon and whether it is a test region).
+Files: `knn/predictions.parquet` (classes per test {noun} and k), `knn/neighbours.parquet` (the {max(knn.metrics["k"].to_list())} nearest neighbours of each test {noun}, with their similarity), `knn/metrics.parquet` (the table above), `knn/regions.parquet` (each hexagon and whether it is a test region).
 """
 
 
+def _ends(metrics: pl.DataFrame) -> tuple[int, ...]:
+    """Return the first and last level scored, once each."""
+    levels = sorted(set(metrics["level"].to_list()))
+    return tuple(dict.fromkeys((levels[0], levels[-1])))
+
+
+def _knn_framing(knn: KnnResults, noun: str, *, numbered: bool) -> tuple[str, str]:
+    """Return the nearest-neighbour section's heading and its test line."""
+    n = knn.summary
+    tested = n.get("test_sentences", max(knn.metrics["sentences"].to_list()))
+    missing = n.get("test_without_vector", 0)
+    note = (
+        f" {missing:,} test {noun}s have no stored embedding and are left out."
+        if missing
+        else ""
+    )
+    if numbered:
+        return (
+            f"Experiment 2: nearest neighbours per {noun}",
+            f"the {tested:,} {noun}s of experiment 1 that lie in test regions.{note}",
+        )
+    return (
+        f"Nearest neighbours per {noun}",
+        f"the {tested:,} {noun}s of the sample that lie in test regions.{note}",
+    )
+
+
+def _knn_neighbours(n: Mapping[str, int], noun: str) -> str:
+    """Return the neighbours line, with the run's counts when it recorded them."""
+    if "train_sentences" not in n:
+        return f"- **Neighbours:** the pool {noun}s in the other regions, less any text that is also in the test.\n"
+    return f"- **Neighbours:** the {n['train_sentences']:,} pool {noun}s in the other regions. {n['train_dropped_copies']:,} more were left out because the same text is also in the test, and {n['train_without_vector']:,} more have no stored embedding.\n"
+
+
+def _vectors(noun: str) -> str:
+    """Return whose embeddings the neighbours are found with."""
+    if noun == "sentence":
+        return "the corpus's own sentence embeddings"
+    return "the photo dataset's caption embeddings"
+
+
 def place_breakdown(metrics: pl.DataFrame) -> str:
-    """Return micro F1 at levels 1 and 3 for each size group and k."""
+    """Return micro F1 at the first and last level for each size group and k."""
     ks = sorted(set(metrics["k"].to_list()))
+    ends = _ends(metrics)
     header = ["Sentences per place", "Places", *(f"k={k}" for k in ks)]
     groups = metrics.filter(pl.col("bucket") != ALL)
     present = set(groups["bucket"].to_list())
     rows = [
-        _bucket_row(groups.filter(pl.col("bucket") == name), name, ks)
+        _bucket_row(groups.filter(pl.col("bucket") == name), name, ks, ends)
         for _, name in BUCKETS
         if name in present
     ]
     return markdown_table(header, rows)
 
 
-def _bucket_row(rows: pl.DataFrame, name: str, ks: list[int]) -> list[str]:
+def _bucket_row(
+    rows: pl.DataFrame, name: str, ks: list[int], ends: tuple[int, ...]
+) -> list[str]:
     cells = []
     for k in ks:
         levels = {row["level"]: row for row in rows.filter(pl.col("k") == k).to_dicts()}
-        cells.append(
-            f"{scored(levels[1], 'micro_f1')} / {scored(levels[MAX_LEVEL], 'micro_f1')}"
-        )
+        cells.append(" / ".join(scored(levels[level], "micro_f1") for level in ends))
     return [name, f"{rows['sentences'][0]:,}", *cells]
 
 
-def place_section(places: PlaceResults) -> str:
-    """Return the plain-words section of the per-place nearest-neighbour test."""
+def place_section(places: PlaceResults, *, numbered: bool = True) -> str:
+    """Return the plain-words section of the per-place nearest-neighbour test.
+
+    Counts the run did not record, as for a card rebuilt from the Hub, come from
+    the scores.
+    """
     n = places.summary
     overall = places.metrics.filter(pl.col("bucket") == ALL).drop("bucket")
+    tested = n.get("test_places", max(overall["sentences"].to_list()))
+    ends = _ends(places.metrics)
+    named = " and ".join(str(level) for level in ends)
+    levels = f"level{'s' if len(ends) > 1 else ''} {named}"
+    neighbours = (
+        f"{n['train_places']:,} places in the other regions"
+        if "train_places" in n
+        else "the places in the other regions"
+    )
+    heading, earlier = (
+        ("Experiment 3: nearest neighbours per place", "experiment 2")
+        if numbered
+        else ("Nearest neighbours per place", "the test above")
+    )
     return f"""
-## Experiment 3: nearest neighbours per place
+## {heading}
 
-The same test as experiment 2, but per place instead of per sentence: a place is one OpenStreetMap polygon, described by **all** its sentences.
+The same test as {earlier}, but per place instead of per sentence: a place is one OpenStreetMap polygon, described by **all** its sentences.
 
 - **Places:** a place's vector is the mean of its sentences' vectors. Its true classes are the polygon's.
-- **Test:** the {n["test_places"]:,} test places are the polygons of experiment 2's test sentences, each with every pool sentence it has in the test regions.
-- **Neighbours:** {n["train_places"]:,} places in the other regions, built the same way; a test place is never a neighbour.
-- **Vote and scoring:** as in experiment 2.
+- **Test:** the {tested:,} test places are the polygons of {earlier}'s test sentences, each with every pool sentence it has in the test regions.
+- **Neighbours:** {neighbours}, built the same way; a test place is never a neighbour.
+- **Vote and scoring:** as in {earlier}.
 
 {knn_table(overall)}
 
-Micro F1 at levels 1 and 3, by how many sentences a place has:
+Micro F1 at {levels}, by how many sentences a place has:
 
 {place_breakdown(places.metrics)}
 
@@ -367,14 +486,24 @@ def render_worldcover_card(  # noqa: PLR0913
     landuse: str,
     *,
     sentences: str = "original",
+    source_revision: str = settings.SOURCE_DATASET_REVISION,
     languages: pl.DataFrame | None = None,
+    knn: KnnResults | None = None,
+    places: PlaceResults | None = None,
 ) -> str:
     """Return the full README of one WorldCover run: one level, eleven classes."""
     labeller = settings.LABELLER_NAMES.get(labelling_round, labelling_round)
-    suffix, kept = SENTENCES[sentences]
+    kept = SENTENCES[sentences][1]
     top = metrics.filter(pl.col("level") == 1)
+    title = card_title(
+        "worldcover",
+        "sentence",
+        landuse,
+        labelling_round=labelling_round,
+        sentences=sentences,
+    )
     body = f"""
-# GeoReSeT Corpus Assessment: WorldCover, sentences labelled by {labeller}{suffix}
+# GeoReSeT Corpus Assessment: {title}
 
 How well does a language model name the land cover a sentence describes, worldwide? Each sentence is checked against [ESA WorldCover 2021]({WORLDCOVER_RECORD}), a 10 m land-cover map of the whole world with eleven classes. This eval is separate from the EUNIS one: it has its own prompt and its own sample.
 
@@ -390,7 +519,7 @@ How well does a language model name the land cover a sentence describes, worldwi
 
 ## Sentences
 
-- **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(settings.SOURCE_DATASET_REVISION)}`.
+- **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(source_revision)}`.
 - **Kept:** {kept}, {KEPT[landuse]} by {labeller}, linked to exactly one polygon, anywhere in the world: {pool:,} sentences.
 - **Sample:** the corpus sampler (round-robin over H3 cells, seed {settings.SEED}), keeping the first {summary.sentences:,} sentences whose polygon has a WorldCover class.
 - **Model:** `{settings.MODEL_ID}`, revision `{_short(settings.MODEL_REVISION)}`, {settings.DTYPE}, prompt `worldcover-zero-shot-v1`.
@@ -398,7 +527,7 @@ How well does a language model name the land cover a sentence describes, worldwi
 ## Results
 
 {results_section(top, summary)}
-{language_section(languages, (1,))}"""
+{language_section(languages, (1,))}{experiment_sections(knn, places, numbered=False, levels=(1,))}"""
     return front_matter() + body
 
 
@@ -406,7 +535,6 @@ How well does a language model name the land cover a sentence describes, worldwi
 class PhotoTask:
     """What a photo card says about one map: its question, truth, classes and levels."""
 
-    title: str
     question: str
     truth: str
     classes: str
@@ -416,7 +544,6 @@ class PhotoTask:
 
 PHOTO_TASKS = {
     "eunis": PhotoTask(
-        title="",
         question="the habitat under the photo? A language model reads one caption and names the EUNIS habitat classes it thinks the place has. The model, the prompt and the scoring are the corpus eval's, so these numbers can be read beside the sentence runs.",
         truth="the single EUNIS class of the map's pixel under the photo's coordinates. Nodata pixels are dropped.",
         classes="answers use the classes of the map's legend.\n- **Levels:** EUNIS is a tree. Answers are scored at level 1, 2 and 3, as in the corpus.",
@@ -424,7 +551,6 @@ PHOTO_TASKS = {
         levels=(1, 2, 3),
     ),
     "worldcover": PhotoTask(
-        title="WorldCover, ",
         question=f"the land cover under the photo, worldwide? A language model reads one caption and names the [ESA WorldCover 2021]({WORLDCOVER_RECORD}) classes it thinks the place has. The model, the prompt and the scoring are the WorldCover sentence eval's, so these numbers can be read beside the sentence runs.",
         truth="the single WorldCover class of the map's pixel under the photo's coordinates. Nodata pixels are dropped.",
         classes="the eleven classes of the map, one level, no hierarchy.",
@@ -442,13 +568,15 @@ def render_photo_card(  # noqa: PLR0913
     source_revision: str,
     *,
     task: str = "eunis",
+    knn: KnnResults | None = None,
 ) -> str:
     """Return the full README of one captioner's photo run, for the EUNIS or WorldCover map."""
     name, _, source = CAPTIONERS[captioner]
     about = PHOTO_TASKS[task]
     scored = metrics.filter(pl.col("level").is_in(about.levels))
+    title = card_title(task, "photo", "photos", captioner=captioner)
     body = f"""
-# GeoReSeT Corpus Assessment: {about.title}photo captions written by {name}
+# GeoReSeT Corpus Assessment: {title}
 
 How much does a photo's caption tell about {about.question}
 
@@ -472,7 +600,7 @@ How much does a photo's caption tell about {about.question}
 ## Results
 
 {results_section(scored, summary, unit="photo")}
-
+{experiment_sections(knn, None, "caption", numbered=False, levels=about.levels)}
 ## Files
 
 - `predictions.parquet`: the model's answer for each photo, with the photo, its gold class and its caption.
@@ -517,9 +645,29 @@ The same answers, split by the language each sentence was translated from (the {
 """
 
 
-def experiment_sections(knn: KnnResults | None, places: PlaceResults | None) -> str:
-    """Return the sections of the nearest-neighbour experiments that ran."""
-    return (knn_section(knn) if knn else "") + (place_section(places) if places else "")
+def experiment_sections(
+    knn: KnnResults | None,
+    places: PlaceResults | None,
+    noun: str = "sentence",
+    *,
+    numbered: bool = True,
+    levels: Sequence[int] = tuple(range(1, MAX_LEVEL + 1)),
+) -> str:
+    """Return the sections of the nearest-neighbour experiments that ran, at `levels`."""
+    kept = pl.col("level").is_in(list(levels))
+    return (
+        knn_section(
+            replace(knn, metrics=knn.metrics.filter(kept)), noun, numbered=numbered
+        )
+        if knn
+        else ""
+    ) + (
+        place_section(
+            replace(places, metrics=places.metrics.filter(kept)), numbered=numbered
+        )
+        if places
+        else ""
+    )
 
 
 def render(  # noqa: PLR0913
@@ -536,18 +684,20 @@ def render(  # noqa: PLR0913
     languages: pl.DataFrame | None = None,
 ) -> str:
     """Return the full README of one land-use pool's results."""
-    suffix, kept = SENTENCES[sentences]
+    kept = SENTENCES[sentences][1]
     counts = level_counts(legend)
     finest = candidates(legend)
     broad, example = _broad_and_example(finest)
     truncated = 100 * summary.truncated / summary.sentences
-    labeller = (
-        ""
-        if labelling_round == settings.DEFAULT_ROUND
-        else f", labelled by {settings.LABELLER_NAMES.get(labelling_round, labelling_round)}"
+    title = card_title(
+        "eunis",
+        "sentence",
+        landuse,
+        labelling_round=labelling_round,
+        sentences=sentences,
     )
     body = f"""
-# GeoReSeT Corpus Assessment: land use = {landuse}{labeller}{suffix}
+# GeoReSeT Corpus Assessment: {title}
 
 How much does a sentence about a place tell about the habitat there? Three experiments on English sentences from the [GeoReSeT corpus](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), all checked against the [EUNIS habitat map]({LEGEND_RECORD}):
 

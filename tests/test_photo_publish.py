@@ -19,7 +19,7 @@ def test_photo_card_names_the_captioner_and_the_source(legend: Legend) -> None:
         captioner="gemma",
         source_revision="2d89d7c40c3f",
     )
-    assert "photo captions written by Gemma 4 E4B-it" in text
+    assert "EUNIS habitats, photo captions: Gemma 4 E4B-it captions" in text
     assert "single EUNIS class of the map's pixel" in text
     assert "revision `2d89d7c`" in text
     assert "Scores on the first 1 photos are in `metrics.parquet`." in text
@@ -31,7 +31,7 @@ def test_photo_card_for_lfm_names_lfm(legend: Legend) -> None:
     text = render_photo_card(
         metrics, summarize(rows), pool=10, captioner="lfm", source_revision="abc"
     )
-    assert "photo captions written by LFM3-VL-2B" in text
+    assert "photo captions: LFM3-VL-2B captions" in text
 
 
 def test_takeaway_speaks_of_the_unit(legend: Legend) -> None:
@@ -84,7 +84,7 @@ def test_card_of_a_photo_run_is_the_photo_card(legend: Legend) -> None:
         source_revision="abc1234",
     )
     text = _card(metrics, summarize(rows), inputs)
-    assert "photo captions written by LFM3-VL-2B" in text
+    assert "photo captions: LFM3-VL-2B captions" in text
 
 
 def test_card_of_a_worldcover_run_is_the_worldcover_card(legend: Legend) -> None:
@@ -101,7 +101,7 @@ def test_card_of_a_worldcover_run_is_the_worldcover_card(legend: Legend) -> None
         labelling_round="gemma4-e4b-p2fb4856",
     )
     text = _card(metrics, summarize(rows), inputs)
-    assert "WorldCover, sentences labelled by Gemma 4 E4B-it" in text
+    assert "WorldCover land cover, corpus sentences: Gemma 4 E4B-it" in text
     assert "marked as describing land use by Gemma 4 E4B-it" in text
     assert "| 2 |" not in text
 
@@ -131,7 +131,7 @@ def test_worldcover_card_of_a_translated_run_has_its_languages(
         legend, [], 10, landuse="yes", task="worldcover", sentences="translated"
     )
     text = _card(metrics, summarize(rows), inputs, languages)
-    assert "sentences labelled by LFM2.5-2.6B, translated" in text
+    assert "corpus sentences: LFM2.5-2.6B, describes land use, translated" in text
     assert "| `deu_Latn` | 2 |" in text
     assert "L2 micro F1" not in text
 
@@ -159,7 +159,7 @@ def test_card_of_a_worldcover_photo_run_is_a_worldcover_photo_card(
         source_revision="67fb36de102a1f0c49e1a011dafeb5fde3a30795",
     )
     text = _card(metrics, summarize(rows), inputs)
-    assert "WorldCover, photo captions written by Gemma 4 E4B-it" in text
+    assert "WorldCover land cover, photo captions: Gemma 4 E4B-it captions" in text
     assert "the single WorldCover class of the map's pixel under the photo" in text
     assert "prompt `worldcover-zero-shot-v1`" in text
     assert "sentences labelled by" not in text

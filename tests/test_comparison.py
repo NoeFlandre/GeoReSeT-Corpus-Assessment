@@ -151,11 +151,21 @@ def test_no_pending_section_when_nothing_is_pending(legend: Legend) -> None:
     assert "## Pending" not in render_comparison([make_variant(legend, "yes", 10)])
 
 
-def test_card_opens_with_a_summary_and_a_table_of_contents(legend: Legend) -> None:
+def test_card_goes_from_purpose_to_results_to_use(legend: Legend) -> None:
     text = render_comparison([make_variant(legend, "yes", 10)])
-    assert "## Table of contents" in text
-    assert "- [How to use it](#how-to-use-it)" in text
-    assert text.index("## What is it?") < text.index("## Results")
+    order = ["> **Can a language model", "## Results", "## Use it", "## How it works"]
+    assert [text.index(part) for part in order] == sorted(
+        text.index(part) for part in order
+    )
+    assert "## Table of contents" not in text
+
+
+def test_full_tables_are_folded_under_more_results(legend: Legend) -> None:
+    text = render_comparison([make_variant(legend, "yes", 10)])
+    more = text.split("## More results")[1].split("## Limitations")[0]
+    assert "<summary>Every pool and method, at every level</summary>" in more
+    assert EUNIS_HEADER in more
+    assert "<summary>Maps</summary>" in more
 
 
 def test_card_shows_the_pipeline_right_under_its_title(legend: Legend) -> None:
@@ -178,7 +188,10 @@ def test_sections_from_other_runs_are_kept_before_the_pending_list(
         pending=["More to come."],
         extras=["## Text quality\n\nScores by source.\n"],
     )
-    assert "## Text quality\n\nScores by source.\n" in text
+    assert (
+        "## Text quality\n\n<details>\n<summary>Show</summary>\n\n"
+        "Scores by source.\n\n</details>"
+    ) in text
     assert text.index("## Results") < text.index("## Text quality")
     assert text.index("## Text quality") < text.index("## Pending")
 
@@ -186,7 +199,7 @@ def test_sections_from_other_runs_are_kept_before_the_pending_list(
 def test_card_ends_with_limitations_licence_and_citation(legend: Legend) -> None:
     text = render_comparison([make_variant(legend, "yes", 10)])
     assert "## Limitations" in text
-    assert "## Licence" in text
+    assert "## License" in text
     assert "@misc{flandre2026georesetassessment," in text
 
 
@@ -268,16 +281,13 @@ def test_relevance_table_compares_the_yes_and_no_pools(legend: Legend) -> None:
     assert f"| EUNIS habitats, corpus sentences | LFM2.5-2.6B | {row} |" in text
 
 
-def test_at_a_glance_gives_each_eval_its_best_pool(legend: Legend) -> None:
+def test_headline_gives_each_eval_its_best_pool(legend: Legend) -> None:
     yes = make_variant(legend, "yes", 10)
     text = render_comparison([yes])
-    scores = " | ".join(
-        full_cell(yes, column, 1)
-        for column in ("micro_f1", "macro_f1", "baseline_micro_f1", "baseline_macro_f1")
-    )
+    model = " | ".join(full_cell(yes, column, 1) for column in ("micro_f1", "macro_f1"))
     assert (
-        f"| EUNIS habitats, corpus sentences | 1 | LFM2.5-2.6B, describes land use "
-        f"| {scores} |"
+        "| EUNIS habitats, corpus sentences<br>*LFM2.5-2.6B, describes land use* "
+        f"| {model} | "
     ) in text
 
 
@@ -403,10 +413,10 @@ def test_at_a_glance_leaves_out_the_matched_control_pools(legend: Legend) -> Non
         metrics=yes.metrics.with_columns(micro_f1=pl.lit(0.9)),
     )
 
-    glance = render_comparison([yes, matched]).split("## At a glance")[1]
+    results = render_comparison([yes, matched]).split("## Results")[1]
 
-    row = glance.split("| EUNIS habitats, corpus sentences | ")[1].split("\n")[0]
-    assert row.startswith("1 | LFM2.5-2.6B, describes land use |")
+    row = results.split("| EUNIS habitats, corpus sentences<br>")[1].split("\n")[0]
+    assert row.startswith("*LFM2.5-2.6B, describes land use* |")
 
 
 def landscaped(legend: Legend) -> Variant:

@@ -108,6 +108,7 @@ def _card(
             inputs.captioner,
             inputs.source_revision,
             task=inputs.task,
+            knn=inputs.knn,
         )
     if inputs.task == "worldcover":
         return render_worldcover_card(
@@ -117,7 +118,10 @@ def _card(
             inputs.labelling_round,
             inputs.landuse,
             sentences=inputs.sentences,
+            source_revision=inputs.source_revision or settings.SOURCE_DATASET_REVISION,
             languages=languages,
+            knn=inputs.knn,
+            places=inputs.places,
         )
     return render(
         metrics,

@@ -1024,7 +1024,7 @@ def _finalize(args: argparse.Namespace) -> None:  # pragma: no cover
         labelling_round=record.labelling_round,
         unit=record.unit,
         captioner=record.captioner,
-        source_revision=record.source_revision,
+        source_revision=record.dataset_revision,
         task=record.task,
         shapes=_shapes(args.root),
         sentences=record.sentences,
@@ -1189,8 +1189,7 @@ def _publish(args: argparse.Namespace) -> None:  # pragma: no cover
         operations(
             args.root / "final", _experiment_folders(args.root), prefix=record.prefix
         ),
-        f"Publish the land use = {record.landuse} pool labelled by "
-        f"{record.labelling_round}",
+        record.commit_message,
     )
 
 

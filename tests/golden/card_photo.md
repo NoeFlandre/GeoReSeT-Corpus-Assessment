@@ -13,7 +13,7 @@ tags:
 - llm-evaluation
 ---
 
-# GeoReSeT Corpus Assessment: photo captions written by Gemma 4 E4B-it
+# GeoReSeT Corpus Assessment: EUNIS habitats, photo captions: Gemma 4 E4B-it captions
 
 How much does a photo's caption tell about the habitat under the photo? A language model reads one caption and names the EUNIS habitat classes it thinks the place has. The model, the prompt and the scoring are the corpus eval's, so these numbers can be read beside the sentence runs.
 

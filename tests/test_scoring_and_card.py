@@ -242,7 +242,7 @@ def test_finalize_scores_a_translated_run_per_source_language(
         "deu_Latn",
     ]
     card = (final / "README.md").read_text(encoding="utf-8")
-    assert "land use = yes, translated" in card
+    assert "LFM2.5-2.6B, describes land use, translated" in card
     assert "machine-translated into English with NLLB-200" in card
     assert "### By source language" in card
     assert "| `fra_Latn` | 2 |" in card
