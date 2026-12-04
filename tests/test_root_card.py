@@ -4,9 +4,17 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+import polars as pl
+
+from georeset_corpus_assessment.breakdown import (
+    BY_SOURCE,
+    GOLD_LABELS,
+    breakdown,
+    write_breakdown,
+)
 from georeset_corpus_assessment.comparison import render_comparison
 from georeset_corpus_assessment.legend import Legend
-from georeset_corpus_assessment.root_card import hub_variant, refresh_card
+from georeset_corpus_assessment.root_card import SMALL_FILES, hub_variant, refresh_card
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
 from support import knn_results, make_results, place_results
 
@@ -88,7 +96,7 @@ def test_refresh_rewrites_its_own_sections_and_keeps_the_others(
 ) -> None:
     live, pools = live_card(tmp_path, legend)
 
-    card = refresh_card(live, pools, ["new pending run"])
+    card = refresh_card(live, pools, ["new pending run"], FILES)
 
     assert "Stale scores." not in card
     assert "old pending run" not in card
@@ -102,7 +110,7 @@ def test_refresh_keeps_configs_written_by_other_runs(
 ) -> None:
     live, pools = live_card(tmp_path, legend)
 
-    card = refresh_card(live, pools, [])
+    card = refresh_card(live, pools, [], FILES)
 
     front = card.split("\n---\n", 1)[0]
     assert front.count(FOREIGN_CONFIG) == 1
@@ -115,6 +123,48 @@ def test_refresh_of_its_own_card_changes_nothing(
     tmp_path: Path, legend: Legend
 ) -> None:
     live, pools = live_card(tmp_path, legend)
-    once = refresh_card(live, pools, ["run"])
+    once = refresh_card(live, pools, ["run"], FILES)
 
-    assert refresh_card(once, pools, ["run"]) == once
+    assert refresh_card(once, pools, ["run"], FILES) == once
+
+
+def test_a_hub_folder_reads_back_its_breakdown(tmp_path: Path, legend: Legend) -> None:
+    folder = tmp_path / "landuse-yes-lfm"
+    write_folder(folder, legend, places=False)
+    assert hub_variant(folder).breakdown is None
+    rows = make_results(legend)
+    sources = rows.select("id", source=pl.lit("website"))
+    write_breakdown(folder, breakdown(rows, None, sources, legend))
+
+    pool = hub_variant(folder)
+
+    assert pool.breakdown is not None
+    assert pool.breakdown.by_source["source"].unique().to_list() == ["website"]
+    assert f"*/{BY_SOURCE}" in SMALL_FILES
+    assert f"*/{GOLD_LABELS}" in SMALL_FILES
+
+
+FILES = [
+    "extra/scores.parquet",
+    "eunis/sentences/yes/lfm/predictions.parquet",
+    "worldcover/sentences/translated/lfm/metrics.parquet",
+]
+
+
+def test_refresh_drops_a_carried_over_config_whose_files_are_gone(
+    tmp_path: Path, legend: Legend
+) -> None:
+    live, pools = live_card(tmp_path, legend)
+    live = live.replace(
+        "configs:\n",
+        "configs:\n"
+        "- config_name: landuse-yes-lfm-metrics\n"
+        "  data_files: landuse-yes-lfm/metrics.parquet\n",
+        1,
+    )
+
+    card = refresh_card(live, pools, [], FILES)
+
+    front = card.split("\n---\n", 1)[0]
+    assert "landuse-yes-lfm-metrics" not in front
+    assert FOREIGN_CONFIG in front

@@ -72,6 +72,9 @@ def _root(tmp_path: Path, legend_table: pl.DataFrame, record: dict) -> Path:
     rows.write_parquet(root / "results" / result_name(0))
     rows.select("id", "text").write_parquet(root / "pool.parquet")
     make_order(1000).write_parquet(root / "order.parquet")
+    rows.select("id", source=pl.lit("wikipedia")).write_parquet(
+        root / "sources.parquet"
+    )
     legend_table.write_parquet(root / "legend.parquet")
     (root / "variant.json").write_text(json.dumps(record), encoding="utf-8")
     return root
@@ -106,6 +109,9 @@ def test_finalize_writes_the_card_the_root_card_reads(
     described = {
         key: value
         for key, value in vars(variant).items()
-        if key not in {"metrics", "summary"}
+        if key not in {"metrics", "summary", "breakdown"}
     }
+    assert variant.breakdown is not None
+    level_one = variant.breakdown.by_source.filter(pl.col("level") == 1)
+    assert level_one["texts"].sum() == 1000
     check_golden(f"variant_{name}.txt", f"{described}\n{variant.prefix}\n")

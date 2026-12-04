@@ -2,12 +2,14 @@
 
 ``publish-comparison`` writes the card from local run roots. Once the runs are
 published, this module rebuilds it from the Hub alone: it reads each pool's small
-files (summary, metrics, nearest-neighbour scores), re-renders the card, and keeps
-what other runs spliced in, such as the text quality section, untouched.
+files (summary, metrics, nearest-neighbour scores, per-source and gold tables),
+re-renders the card, and keeps what other runs spliced in, such as the text quality
+section, untouched.
 """
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 from pathlib import Path
@@ -17,6 +19,7 @@ import polars as pl
 from huggingface_hub import CommitOperationAdd, HfApi, snapshot_download
 
 from georeset_corpus_assessment import settings
+from georeset_corpus_assessment.breakdown import BY_SOURCE, GOLD_LABELS, read_breakdown
 from georeset_corpus_assessment.card import KnnResults, PlaceResults
 from georeset_corpus_assessment.comparison import Variant, render_comparison
 from georeset_corpus_assessment.hub import with_backoff
@@ -65,10 +68,13 @@ SMALL_FILES = [
     f"*/{KNN_DIR}/{REGIONS}",
     f"*/{PLACES_DIR}/{METRICS}",
     f"*/{POLYGON_MAP}",
+    f"*/{BY_SOURCE}",
+    f"*/{GOLD_LABELS}",
 ]
 _SECTION = re.compile(r"^## ([^\n]+)\n.*?(?=^## |\Z)", re.DOTALL | re.MULTILINE)
 _CONFIG = re.compile(r"^- config_name: (\S+)\n(?:  .*\n)*", re.MULTILINE)
 _CONFIGS = "configs:\n"
+_DATA_FILES = re.compile(r"^  data_files: (\S+)$", re.MULTILINE)
 
 
 def hub_variant(folder: Path, name: str | None = None) -> Variant:
@@ -95,19 +101,34 @@ def hub_variant(folder: Path, name: str | None = None) -> Variant:
         unit=record.get("unit", "sentence"),
         captioner=record.get("captioner", ""),
         sentences=record.get("sentences", "original"),
+        breakdown=read_breakdown(folder),
     )
 
 
-def refresh_card(live: str, pools: list[Variant], pending: Sequence[str]) -> str:
+def refresh_card(
+    live: str, pools: list[Variant], pending: Sequence[str], files: Sequence[str]
+) -> str:
     """Return the root card re-rendered from ``pools``, keeping what others added.
 
-    Sections this package does not write, and dataset configs it does not list,
-    are carried over from the ``live`` card as they are.
+    Sections this package does not write are carried over from the ``live`` card. So are
+    dataset configs it does not list, unless their data files are gone from the repo.
     """
     owned = _names(_SECTION, render_comparison(pools, ["-"]))
     card = render_comparison(pools, pending, _others(_SECTION, live, owned))
-    foreign = "".join(_others(_CONFIG, live, _names(_CONFIG, card)))
-    return card.replace(_CONFIGS, _CONFIGS + foreign, 1)
+    kept = [
+        block
+        for block in _others(_CONFIG, live, _names(_CONFIG, card))
+        if not _stale(block, files)
+    ]
+    return card.replace(_CONFIGS, _CONFIGS + "".join(kept), 1)
+
+
+def _stale(block: str, files: Sequence[str]) -> bool:
+    """Whether a config block points at data files that the repo does not hold."""
+    match = _DATA_FILES.search(block)
+    return match is not None and not any(
+        fnmatch.fnmatch(path, match[1]) for path in files
+    )
 
 
 def _names(pattern: re.Pattern[str], text: str) -> set[str]:
@@ -139,8 +160,13 @@ def publish_root_card(pending: Sequence[str]) -> str:  # pragma: no cover
     pools = [
         hub_variant(root / name, name) for name in ROOT_POOLS if (root / name).is_dir()
     ]
+    files = with_backoff(
+        lambda: api.list_repo_files(
+            settings.RESULTS_DATASET, repo_type="dataset", revision=head
+        )
+    )
     card = refresh_card(
-        (root / "README.md").read_text(encoding="utf-8"), pools, pending
+        (root / "README.md").read_text(encoding="utf-8"), pools, pending, files
     )
     info = api.create_commit(
         settings.RESULTS_DATASET,
