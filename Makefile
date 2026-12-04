@@ -1,4 +1,4 @@
-.PHONY: sync format lint typecheck dead-code duplicates test crap docs mutate check hero
+.PHONY: sync format lint typecheck dead-code duplicates test crap docs mutate check hero copies
 
 sync:
 	uv sync
@@ -38,3 +38,18 @@ check: lint typecheck crap docs
 
 hero:
 	cd tools/hero && npm ci && npm test && npm run build
+
+# Files copied from GeoReSeT-Corpus (here=there). `make copies` checks that each still matches Corpus main, once
+# both are formatted alike; CI runs it. Change them in GeoReSeT-Corpus first, then copy them here.
+CORPUS_RAW := https://raw.githubusercontent.com/NoeFlandre/GeoReSeT-Corpus/main
+COPY := /tmp/georeset-copy
+copies:
+	@set -e; for pair in $(COPIES); do \
+	  here=$${pair%%=*}; there=$${pair#*=}; \
+	  curl -fsSL "$(CORPUS_RAW)/$$there" > $(COPY).there; cp "$$here" $(COPY).here; \
+	  case "$$here" in *.py) for side in there here; do \
+	    uv run ruff format -q --line-length 110 --stdin-filename x.py - < $(COPY).$$side > $(COPY).$$side.py; \
+	    cp $(COPY).$$side.py $(COPY).$$side; done;; esac; \
+	  diff -u --label "GeoReSeT-Corpus/$$there" --label "$$here" $(COPY).there $(COPY).here; \
+	done; echo "copies match GeoReSeT-Corpus main"
+COPIES := tools/abaca.py=tools/abaca.py tools/crap.py=tools/crap.py tests/test_abaca.py=tests/tools/test_abaca.py tests/test_crap.py=tests/tools/test_crap.py docs/abaca.md=docs/abaca.md
