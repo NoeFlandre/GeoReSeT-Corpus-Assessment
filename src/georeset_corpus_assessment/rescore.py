@@ -188,7 +188,7 @@ def _rewrite_card(
 ) -> bool:
     """Swap each score table of the card for its new render; False if any is missing."""
     text = card.read_text(encoding="utf-8") if card.exists() else ""
-    swaps = _swaps(tables, legend)
+    swaps = _swaps(tables, legend, text)
     if not all(before in text for before in swaps):
         return False
     for before, after in swaps.items():
@@ -198,13 +198,19 @@ def _rewrite_card(
 
 
 def _swaps(
-    tables: list[tuple[str, pl.DataFrame, pl.DataFrame]], legend: Legend
+    tables: list[tuple[str, pl.DataFrame, pl.DataFrame]], legend: Legend, text: str
 ) -> dict[str, str]:
-    """Return each card table as published, mapped to its render with intervals."""
+    """Return each table the card shows, as published, mapped to its new render.
+
+    A table belongs to a section of the card; tables of sections the card does
+    not have, such as the neighbours' on a WorldCover card, are left out.
+    """
     return {
         render(old, legend): render(new, legend)
         for name, old, new in tables
-        for render in _CARD_TABLES[name]
+        for section, renders in [_CARD_TABLES[name]]
+        if section in text
+        for render in renders
     }
 
 
@@ -239,12 +245,14 @@ def _knn_scores(metrics: pl.DataFrame, _legend: Legend) -> str:
     return knn_table(metrics)
 
 
-# The card tables drawn from each score file. Neighbour language tables are not on
-# the pool card.
-_CARD_TABLES: dict[str, tuple[Callable[[pl.DataFrame, Legend], str], ...]] = {
-    METRICS: (_results,),
-    LANGUAGES: (_language_levels,),
-    f"{KNN_DIR}/{METRICS}": (_knn_scores,),
-    f"{KNN_DIR}/{LANGUAGES}": (),
-    f"{PLACES_DIR}/{METRICS}": (_places_overall, _places_by_size),
+# The card section and the tables drawn from each score file. Neighbour language
+# tables are not on the pool card.
+_CARD_TABLES: dict[
+    str, tuple[str, tuple[Callable[[pl.DataFrame, Legend], str], ...]]
+] = {
+    METRICS: ("", (_results,)),
+    LANGUAGES: ("### By source language", (_language_levels,)),
+    f"{KNN_DIR}/{METRICS}": ("## Experiment 2", (_knn_scores,)),
+    f"{KNN_DIR}/{LANGUAGES}": ("", ()),
+    f"{PLACES_DIR}/{METRICS}": ("## Experiment 3", (_places_overall, _places_by_size)),
 }

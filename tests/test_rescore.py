@@ -38,7 +38,11 @@ def place_answers(legend: Legend) -> pl.DataFrame:
 
 
 def card(
-    legend: Legend, metrics: pl.DataFrame, knn: pl.DataFrame, places: pl.DataFrame
+    legend: Legend,
+    metrics: pl.DataFrame,
+    knn: pl.DataFrame,
+    places: pl.DataFrame,
+    languages: pl.DataFrame | None = None,
 ) -> str:
     """The pool card, as ``render`` writes it, from the given score tables."""
     template_knn, template_places = knn_results(), place_results()
@@ -49,6 +53,7 @@ def card(
         pool=10,
         knn=KnnResults(knn, template_knn.summary, template_knn.regions),
         places=PlaceResults(places, template_places.summary),
+        languages=languages,
     )
 
 
@@ -148,8 +153,20 @@ def test_translated_pools_rescore_their_language_tables(
     ).drop(INTERVALS)
     knn_old.write_parquet(folder / "knn/languages.parquet")
 
+    tables = [
+        pl.read_parquet(folder / name)
+        for name in (
+            "metrics.parquet",
+            "knn/metrics.parquet",
+            "knn_places/metrics.parquet",
+        )
+    ]
+    (folder / "README.md").write_text(card(legend, *tables, old), encoding="utf-8")
+
     written = rescore(folder, legend)
 
+    assert folder / "README.md" in written
+    assert "### By source language" in (folder / "README.md").read_text()
     for name in ("languages.parquet", "knn/languages.parquet"):
         assert folder / name in written
         new = pl.read_parquet(folder / name)
@@ -214,3 +231,26 @@ def test_rescore_refuses_tables_with_other_rows(tmp_path: Path, legend: Legend) 
 
     with pytest.raises(ValueError, match=r"metrics\.parquet: the scores differ"):
         rescore(folder, legend)
+
+
+def test_a_card_without_neighbour_sections_still_gets_its_intervals(
+    tmp_path: Path, legend: Legend
+) -> None:
+    # WorldCover and photo cards show the model's scores only, even when the
+    # folder has nearest-neighbour tables.
+    folder = published(tmp_path, legend)
+    metrics = pl.read_parquet(folder / "metrics.parquet")
+    older = render(metrics, summarize(make_results(legend)), legend, pool=10)
+    (folder / "README.md").write_text(
+        older.replace(f"{INTERVAL_NOTE}\n", ""), encoding="utf-8"
+    )
+
+    written = rescore(folder, legend)
+
+    assert folder / "README.md" in written
+    assert (folder / "README.md").read_text(encoding="utf-8") == render(
+        pl.read_parquet(folder / "metrics.parquet"),
+        summarize(make_results(legend)),
+        legend,
+        pool=10,
+    )
