@@ -68,6 +68,7 @@ from georeset_corpus_assessment.knn import (
     build_sets,
     choose_test_area,
     fill_by_text,
+    read_vectors,
     run_knn,
     score_languages,
     text_keys,
@@ -890,7 +891,7 @@ def _sets(root: Path, legend: Legend) -> Sets:  # pragma: no cover
     return build_sets(
         pool,
         pl.read_parquet(root / "order.parquet"),
-        pl.read_parquet(root / "vectors.parquet"),
+        read_vectors(root),
         legend=legend,
         area=choose_test_area(parents, settings.SEED, TEST_SHARE),
     )
