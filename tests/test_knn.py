@@ -224,3 +224,12 @@ def test_read_vectors_joins_the_shards_into_one_table(tmp_path: Path) -> None:
         tmp_path / "vectors-shard-1-of-2.parquet"
     )
     assert sorted(read_vectors(tmp_path)["id"].to_list()) == ["a", "b", "c"]
+
+
+def test_matrix_reads_variable_list_vectors_as_a_float_array() -> None:
+    from georeset_corpus_assessment.knn import _matrix  # noqa: PLC0415
+
+    frame = pl.DataFrame({"vector": [[1.0, 2.0], [3.0, 4.0]]})
+    matrix = _matrix(frame)
+    assert matrix.shape == (2, 2)
+    assert matrix.dtype == np.float32

@@ -317,5 +317,11 @@ def _with_gold(frame: pl.DataFrame, legend: Legend) -> pl.DataFrame:
 
 
 def _matrix(frame: pl.DataFrame) -> np.ndarray:
-    """Return the ``vector`` column, a fixed-width array, as one 2-D array."""
-    return frame["vector"].to_numpy()
+    """Return the ``vector`` column as one 2-D float32 array.
+
+    Stored as fixed-width arrays, or as lists of one width (the photo shards).
+    """
+    column = frame["vector"]
+    if isinstance(column.dtype, pl.List):
+        column = column.cast(pl.Array(pl.Float32, len(column[0])))
+    return column.to_numpy()
