@@ -20,9 +20,11 @@ from georeset_corpus_assessment.publish import (
     result_files,
 )
 from georeset_corpus_assessment.scoring import (
+    language_scores,
     most_frequent_gold,
     score_prefixes,
     summarize,
+    top_languages,
 )
 from support import RINGS, full_card, knn_results, make_results, place_results
 
@@ -190,3 +192,66 @@ def test_finalize_draws_and_publishes_the_places_map(
     finalize(out_dir, final, inputs, prefixes=(3,))
     assert (final / "assets" / "polygons.png").stat().st_size > 0
     assert "assets/polygons.png" in [op.path_in_repo for op in operations(final)]
+
+
+def test_top_languages_ranks_by_count_then_name() -> None:
+    rows = pl.DataFrame({"language": ["deu", "fra", "fra", "ita", "deu", "spa"]})
+    assert top_languages(rows, 3) == ["deu", "fra", "ita"]
+
+
+def test_language_scores_score_each_language_with_the_run_baseline(
+    legend: Legend,
+) -> None:
+    rows = make_results(legend).with_columns(
+        pl.Series("language", ["fra", "fra", "deu"])
+    )
+    scores = language_scores(rows, legend, ["fra", "deu", "ita"], "URBAN")
+    assert scores["language"].unique(maintain_order=True).to_list() == ["fra", "deu"]
+    assert set(scores["baseline"].to_list()) == {"URBAN"}
+    fra = scores.filter((pl.col("language") == "fra") & (pl.col("level") == 3))
+    assert fra["sentences"].to_list() == [2]
+
+
+def test_finalize_scores_a_translated_run_per_source_language(
+    tmp_path: Path, legend: Legend
+) -> None:
+    results = tmp_path / "results"
+    results.mkdir()
+    rows = make_results(legend)
+    rows.write_parquet(results / "item-00000.parquet")
+    sources = rows.select(
+        "id",
+        pl.Series("source_text", ["a", "b", "c"]),
+        pl.Series("language", ["fra_Latn", "fra_Latn", "deu_Latn"]),
+    )
+    final = tmp_path / "final"
+    inputs = CardInputs(
+        legend, RINGS, 10, landuse="yes", sentences="translated", sources=sources
+    )
+    finalize(results, final, inputs, prefixes=(3,))
+    languages = pl.read_parquet(final / "languages.parquet")
+    assert languages["language"].unique(maintain_order=True).to_list() == [
+        "fra_Latn",
+        "deu_Latn",
+    ]
+    assert pl.read_parquet(final / "predictions.parquet")["language"].to_list() == [
+        "fra_Latn",
+        "fra_Latn",
+        "deu_Latn",
+    ]
+    card = (final / "README.md").read_text(encoding="utf-8")
+    assert "land use = yes, translated" in card
+    assert "machine-translated into English with NLLB-200" in card
+    assert "### By source language" in card
+    assert "| `fra_Latn` | 2 |" in card
+    record = json.loads((final / "summary.json").read_text(encoding="utf-8"))
+    assert record["sentences"] == "translated"
+    assert "languages.parquet" in [op.path_in_repo for op in operations(final)]
+
+
+def test_english_runs_have_no_language_section(legend: Legend) -> None:
+    rows = make_results(legend)
+    metrics = score_prefixes(rows, legend, prefixes=(3,))
+    card = render(metrics, summarize(rows), legend, pool=10, sentences="matched")
+    assert "English in the translated cells" in card
+    assert "By source language" not in card

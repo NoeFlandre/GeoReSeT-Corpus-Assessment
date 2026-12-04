@@ -17,6 +17,7 @@ from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import BREAKDOWN_DIR, BY_SOURCE, GOLD_LABELS
 from georeset_corpus_assessment.card import (
     LEGEND_RECORD,
+    SENTENCES,
     WORLDCOVER_RECORD,
     columns_table,
     front_matter,
@@ -100,6 +101,7 @@ class Variant:
     task: str = "eunis"
     unit: str = "sentence"
     captioner: str = ""
+    sentences: str = "original"
     breakdown: Breakdown | None = None
 
     @property
@@ -512,22 +514,34 @@ _QUALITY_PENDING = "- **Text quality audit:**"
 
 
 def splice_quality(readme: str, section: str) -> str:
-    """Return a published root card with ``section`` placed before its maps.
+    """Return a published root card with the text quality ``section`` before its maps.
 
-    The maps section ends every root card, so it is the anchor. An earlier copy
-    of the section is replaced, and the pending line for the audit is dropped.
-    Every other section of the card is kept as it is.
+    The pending line for the audit is dropped (see ``splice_section``).
     """
-    if "\n## Maps\n" not in readme:
-        message = "the card has no Maps section to splice before"
-        raise ValueError(message)
     kept = "".join(
         line
         for line in readme.splitlines(keepends=True)
         if not line.startswith(_QUALITY_PENDING)
     )
+    return splice_section(kept, section)
+
+
+def splice_section(readme: str, section: str) -> str:
+    """Return a published root card with ``section`` placed before its maps.
+
+    The maps section ends every root card, so it is the anchor. An earlier copy
+    of the section (same ``## `` heading) is replaced. Every other section of the
+    card is kept as it is.
+    """
+    if "\n## Maps\n" not in readme:
+        message = "the card has no Maps section to splice before"
+        raise ValueError(message)
+    heading = section.splitlines()[0]
     without_old = re.sub(
-        r"## Text quality\n.*?(?=^## )", "", kept, flags=re.DOTALL | re.MULTILINE
+        rf"^{re.escape(heading)}\n.*?(?=^## )",
+        "",
+        readme,
+        flags=re.DOTALL | re.MULTILINE,
     )
     return without_old.replace("\n## Maps\n", f"\n{section}## Maps\n", 1)
 
@@ -707,7 +721,7 @@ def _pool_name(pool: Variant) -> str:
     """Return the pool's name for the tables and maps."""
     if pool.unit == "photo":
         return f"{_maker(pool)} captions"
-    return f"{_maker(pool)}, {_meaning(pool)}"
+    return f"{_maker(pool)}, {_meaning(pool)}{SENTENCES[pool.sentences][0]}"
 
 
 def _level_one(pool: Variant, column: str) -> float:

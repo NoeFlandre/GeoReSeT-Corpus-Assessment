@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from georeset_corpus_assessment.pool import add_cells, attach_gold, select_sentences
+from georeset_corpus_assessment.pool import (
+    ORIGINAL,
+    add_cells,
+    attach_gold,
+    select_sentences,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -20,18 +25,24 @@ SENTENCE_COLUMNS = [
     "lat",
     "lon",
 ]
+# What the translated pools read besides: the English text and its source language.
+TRANSLATION_COLUMNS = ["text_en", "translation_language"]
 LABEL_COLUMNS = ["polygon_id", "eunis_code", "eunis_shares"]
 DECISION_COLUMNS = ["id", "decision"]
 
 
 def build_pool(
-    sentences: pl.DataFrame, labels: pl.DataFrame, landuse: pl.DataFrame
+    sentences: pl.DataFrame,
+    labels: pl.DataFrame,
+    landuse: pl.DataFrame,
+    translation: str = ORIGINAL,
 ) -> pl.DataFrame:
     """Return the evaluation pool: selected sentences with gold codes and cells.
 
-    ``landuse`` holds the ids of the land-use sentences (see ``landuse_ids``).
+    ``landuse`` holds the ids of the land-use sentences (see ``landuse_ids``), and
+    ``translation`` picks the English or the translated ones (``select_sentences``).
     """
-    selected = select_sentences(sentences, landuse)
+    selected = select_sentences(sentences, landuse, translation)
     return add_cells(attach_gold(selected, compact_labels(labels)))
 
 

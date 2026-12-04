@@ -203,3 +203,55 @@ bash <code>/scripts/g5k/run.sh knn-places
 `finalize` and `publish` (also through `run.sh`) add a section, the files and,
 for experiment 2, the split map, for each of `<root>/knn` and
 `<root>/knn_places` that exists.
+## Translated sentences
+
+Every run above reads sentences written in English (`translation = original`). The
+translated runs read the others: sentences the corpus machine-translated into English
+with NLLB-200 3.3B (`translation = nllb`), whose English (`text_en`) becomes the
+sentence the model reads. The original sentence and its NLLB source language are kept
+as `source_text` and `language`. Everything else is the run's usual pipeline: the yes
+pool of a labelling round, one polygon, the gold, the sampler (seed 42, 100,000
+sentences), the model, the prompt, both nearest-neighbour experiments and the scores.
+
+Translated sentences come from other places than English ones. Each translated run
+therefore has a matched run: English sentences of the same pool rules from the H3
+cells of the translated sample, in the same round-robin order (`matched_order`). Both
+are scored per source language too, for the eight most common languages
+(`languages.parquet`, and `knn/languages.parquet` for the neighbours).
+
+| Folder | Sentences | Map |
+|---|---|---|
+| `eunis/sentences/translated/{lfm,gemma}` | translated | EUNIS |
+| `eunis/sentences/matched/{lfm,gemma}` | English, same cells | EUNIS |
+| `worldcover/sentences/translated/{lfm,gemma}` | translated | WorldCover |
+| `worldcover/sentences/matched/{lfm,gemma}` | English, same cells | WorldCover |
+
+Neighbour vectors come from the corpus: `embeddings_en/` (keyed by the SHA-256 of
+`text_en`) for translated sentences, `embeddings/` for English ones; the texts without
+one (Gemma's yes sentences that LFM did not mark) are embedded in the job with the
+same model. A translated EUNIS pool holds about 15 million sentences, so its
+neighbours run in node-local storage on a large GPU (`scripts/g5k/knn.sh`), and the
+search scores the keys a slice at a time.
+
+```bash
+# A whole abaca CPU node with a few hundred GB of memory: one local copy of the
+# corpus (snapshot of data/, labels/<round>/decisions.parquet and polygons/), then
+# both roots of one round and task
+georeset-assess prepare-translated --source <copy> --round <round> --task eunis \
+  --translated <node>/tr-eu-tr-lfm --matched <node>/tr-eu-en-lfm
+# The EUNIS pools (several GB) are kept off the homes, for example on another
+# site's home; each root's order, legend and record go to every site, with
+# code -> ../<code>, env and model -> ../gr-eval/*, and a HOLD file at home so the
+# controller scores but does not publish
+GR_ROOT=<root> bash <root>/code/scripts/g5k/controller.sh
+GR_ROOT=<root> POOL=<host>:<pool.parquet> bash <root>/code/scripts/g5k/knn.sh
+# Once both are in: score and publish each root (one commit each), then the card
+GR_ROOT=<root> bash <root>/code/scripts/g5k/run.sh finalize
+GR_ROOT=<root> bash <root>/code/scripts/g5k/run.sh publish
+georeset-assess card-translated --roots <roots> --snapshot <dir> \
+  --english eunis/sentences/yes/lfm eunis/sentences/yes/gemma \
+  worldcover/sentences/yes/lfm worldcover/sentences/yes/gemma
+```
+
+Workers are named after their run (`gr-w-<cluster>.<root>`), so the controllers of
+runs going on at the same time each see and cancel only their own.

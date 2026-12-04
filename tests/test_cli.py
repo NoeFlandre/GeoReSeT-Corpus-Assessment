@@ -71,6 +71,7 @@ def _root(tmp_path: Path, legend_table: pl.DataFrame, record: dict) -> Path:
     )
     rows.write_parquet(root / "results" / result_name(0))
     rows.select("id", "text").write_parquet(root / "pool.parquet")
+    make_order(1000).write_parquet(root / "order.parquet")
     rows.select("id", source=pl.lit("wikipedia")).write_parquet(
         root / "sources.parquet"
     )

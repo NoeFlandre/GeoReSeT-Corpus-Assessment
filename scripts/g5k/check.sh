@@ -3,7 +3,7 @@
 #   oarsub -q abaca -p gpu_count=0 -l core=4,walltime=0:40 -n gr-check \
 #     -O gr-eval/logs/%jobid%.out -E gr-eval/logs/%jobid%.err "bash gr-eval/code/scripts/g5k/check.sh"
 set -euo pipefail
-source "$HOME/gr-eval/code/scripts/g5k/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 B="/tmp/gr-check-$OAR_JOB_ID"
 mkdir -p "$B/bin"
 trap 'rm -rf "$B"' EXIT
@@ -11,7 +11,7 @@ curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" \
   | env UV_INSTALL_DIR="$B/bin" UV_NO_MODIFY_PATH=1 sh -s -- -q
 export PATH="$B/bin:$PATH" UV_CACHE_DIR="$B/cache" UV_LINK_MODE=copy \
   UV_PYTHON_PREFERENCE=only-system UV_PYTHON=3.13 UV_PROJECT_ENVIRONMENT="$B/venv"
-cp -r "$HOME/gr-eval/code" "$B/code"
+cp -r "$CODE" "$B/code"
 cd "$B/code"
 uv sync --frozen --group dev --python 3.13 -q
 make check

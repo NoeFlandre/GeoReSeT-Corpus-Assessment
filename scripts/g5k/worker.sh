@@ -3,7 +3,7 @@
 # Copies the environment and model to the node, then answers items of this
 # site's queue until the queue stays empty or the walltime nears its end.
 set -euo pipefail
-source "$HOME/gr-eval/code/scripts/g5k/common.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 WALLTIME_MIN=180
 
 SCRATCH=/tmp

@@ -100,6 +100,7 @@ def hub_variant(folder: Path, name: str | None = None) -> Variant:
         task=record.get("task", "eunis"),
         unit=record.get("unit", "sentence"),
         captioner=record.get("captioner", ""),
+        sentences=record.get("sentences", "original"),
         breakdown=read_breakdown(folder),
     )
 

@@ -18,6 +18,7 @@ from huggingface_hub import CommitOperationAdd, CommitOperationDelete
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import BY_SOURCE, GOLD_LABELS
 from georeset_corpus_assessment.card import (
+    LANGUAGES,
     render,
     render_photo_card,
     render_worldcover_card,
@@ -26,8 +27,11 @@ from georeset_corpus_assessment.quality_figures import FIGURES
 from georeset_corpus_assessment.scoring import (
     PREFIXES,
     Summary,
+    language_scores,
+    most_frequent_gold,
     score_prefixes,
     summarize,
+    top_languages,
 )
 from georeset_corpus_assessment.workqueue import item_index
 from georeset_corpus_assessment.worldmap import draw, draw_polygons, draw_split
@@ -49,7 +53,7 @@ POLYGON_MAP = "assets/polygons.png"
 SUMMARY = "summary.json"
 KNN_DIR = "knn"
 PLACES_DIR = "knn_places"
-EXTRAS = (PREDICTIONS, "metrics.parquet", "README.md", SUMMARY, MAP)
+EXTRAS = (PREDICTIONS, "metrics.parquet", LANGUAGES, "README.md", SUMMARY, MAP)
 KEPT_AT_ROOT = ("README.md", ".gitattributes")
 EUNIS_FOLDER = "eunis/"
 WORLDCOVER_FOLDER = "worldcover/"
@@ -80,9 +84,18 @@ class CardInputs:
     source_revision: str = ""
     task: str = "eunis"
     shapes: Sequence[BaseGeometry] = ()
+    sentences: str = "original"
+    # Columns joined to the answers by ``id``: the translated runs' ``source_text``
+    # and ``language``.
+    sources: pl.DataFrame | None = None
 
 
-def _card(metrics: pl.DataFrame, summary: Summary, inputs: CardInputs) -> str:
+def _card(
+    metrics: pl.DataFrame,
+    summary: Summary,
+    inputs: CardInputs,
+    languages: pl.DataFrame | None = None,
+) -> str:
     if inputs.unit == "photo":
         return render_photo_card(
             metrics,
@@ -94,7 +107,13 @@ def _card(metrics: pl.DataFrame, summary: Summary, inputs: CardInputs) -> str:
         )
     if inputs.task == "worldcover":
         return render_worldcover_card(
-            metrics, summary, inputs.pool, inputs.labelling_round, inputs.landuse
+            metrics,
+            summary,
+            inputs.pool,
+            inputs.labelling_round,
+            inputs.landuse,
+            sentences=inputs.sentences,
+            languages=languages,
         )
     return render(
         metrics,
@@ -105,7 +124,17 @@ def _card(metrics: pl.DataFrame, summary: Summary, inputs: CardInputs) -> str:
         places=inputs.places,
         landuse=inputs.landuse,
         labelling_round=inputs.labelling_round,
+        sentences=inputs.sentences,
+        languages=languages,
     )
+
+
+def by_language(rows: pl.DataFrame, legend: Legend) -> pl.DataFrame | None:
+    """Score the answers per source language, or ``None`` for English sentences."""
+    if "language" not in rows.columns:
+        return None
+    baseline, _ = most_frequent_gold(rows)
+    return language_scores(rows, legend, top_languages(rows), baseline)
 
 
 def finalize(
@@ -116,14 +145,19 @@ def finalize(
 ) -> pl.DataFrame:
     """Write the metrics, maps, README and summary to ``out``; return the metrics."""
     rows = pl.read_parquet(result_files(results)).sort("position")
+    if inputs.sources is not None:
+        rows = rows.join(inputs.sources, on="id", how="left", maintain_order="left")
     metrics = score_prefixes(rows, inputs.legend, prefixes)
+    languages = by_language(rows, inputs.legend)
     summary = summarize(rows)
     out.mkdir(parents=True, exist_ok=True)
     rows.write_parquet(out / PREDICTIONS)
     metrics.write_parquet(out / "metrics.parquet")
+    if languages is not None:
+        languages.write_parquet(out / LANGUAGES)
     regions = inputs.knn.regions if inputs.knn else None
     draw_maps(rows, out, Maps(inputs.rings, inputs.unit, regions, inputs.shapes))
-    card = _card(metrics, summary, inputs)
+    card = _card(metrics, summary, inputs, languages)
     (out / "README.md").write_text(card, encoding="utf-8")
     record = {
         "landuse": inputs.landuse,
@@ -132,6 +166,7 @@ def finalize(
         "captioner": inputs.captioner,
         "source_revision": inputs.source_revision,
         "task": inputs.task,
+        "sentences": inputs.sentences,
         "model": settings.MODEL_ID,
         "model_revision": settings.MODEL_REVISION,
         "pool": inputs.pool,
@@ -214,6 +249,17 @@ def photo_folder(captioner: str, task: str) -> str:
     """Return a photo run's folder: eunis/photos/<captioner>, or the WorldCover one."""
     top = WORLDCOVER_FOLDER if task == "worldcover" else EUNIS_FOLDER
     return f"{top}photos/{captioner}"
+
+
+def sentences_folder(task: str, sentences: str, labelling_round: str) -> str:
+    """Return the folder of a yes pool's run on other sentences than the English.
+
+    ``sentences`` is ``translated`` or ``matched`` (``card.SENTENCES``), for example
+    ``eunis/sentences/translated/lfm`` or ``worldcover/sentences/matched/gemma``.
+    """
+    model = settings.ROUND_FOLDERS[labelling_round]
+    top = WORLDCOVER_FOLDER if task == "worldcover" else EUNIS_FOLDER
+    return f"{top}sentences/{sentences}/{model}"
 
 
 def operations(

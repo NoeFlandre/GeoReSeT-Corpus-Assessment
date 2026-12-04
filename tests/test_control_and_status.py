@@ -77,8 +77,8 @@ def test_cycle_acts_on_every_site_and_reports(tmp_path: Path) -> None:
                 queue=[1],
                 claimed={"5": [2], "6": [3]},
                 jobs={
-                    "5": {"name": "gr-w-gres", "state": "Running"},
-                    "8": {"name": "gr-w-gres", "state": "Waiting"},
+                    "5": {"name": "gr-w-gres.gr-eval", "state": "Running"},
+                    "8": {"name": "gr-w-gres.gr-eval", "state": "Waiting"},
                 },
             ),
             "sophia": snap(queue=[4]),
@@ -116,8 +116,8 @@ def test_cycle_cancels_spare_jobs(tmp_path: Path) -> None:
         {
             "nancy": snap(
                 jobs={
-                    "5": {"name": "gr-w-gres", "state": "Running"},
-                    "8": {"name": "gr-w-gres", "state": "Waiting"},
+                    "5": {"name": "gr-w-gres.gr-eval", "state": "Running"},
+                    "8": {"name": "gr-w-gres.gr-eval", "state": "Waiting"},
                 }
             )
         }

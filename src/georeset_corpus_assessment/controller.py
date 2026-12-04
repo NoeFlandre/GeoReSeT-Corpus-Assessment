@@ -96,20 +96,30 @@ class Actions:
     cancel: dict[str, list[int]]
 
 
-def parse_jobs(oarstat: Mapping[str, object]) -> tuple[Job, ...]:
-    """Read the worker jobs out of ``oarstat -u -J``; other jobs are ignored."""
-    found = (_worker(key, value) for key, value in oarstat.items())
+def worker_name(cluster: str, root: str) -> str:
+    """Return the job name of a worker: its cluster and its run's root.
+
+    The root keeps the controllers of runs that share the queue apart: each one
+    sees, feeds and cancels only its own workers.
+    """
+    return f"{WORKER_PREFIX}{cluster}.{root}"
+
+
+def parse_jobs(oarstat: Mapping[str, object], root: str) -> tuple[Job, ...]:
+    """Read the root's worker jobs out of ``oarstat -u -J``; others are ignored."""
+    found = (_worker(key, value, root) for key, value in oarstat.items())
     jobs = [job for job in found if job is not None]
     return tuple(sorted(jobs, key=lambda job: job.job_id))
 
 
-def _worker(key: str, value: object) -> Job | None:
+def _worker(key: str, value: object, root: str) -> Job | None:
     record = value if isinstance(value, dict) else {}
     name = str(record.get("name") or "")
-    if not name.startswith(WORKER_PREFIX):
+    cluster = name.removeprefix(WORKER_PREFIX).removesuffix(f".{root}")
+    if name != worker_name(cluster, root):
         return None
     state = str(record.get("state") or "")
-    return Job(int(key), name.removeprefix(WORKER_PREFIX), state)
+    return Job(int(key), cluster, state)
 
 
 def complete_items(done: Iterable[int], sites: Mapping[str, SiteView]) -> set[int]:

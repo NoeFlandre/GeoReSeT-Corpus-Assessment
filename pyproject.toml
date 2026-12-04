@@ -74,6 +74,7 @@ max-complexity = 5
 "tools/abaca.py" = ["S603", "S607"]  # the helper runs ssh and oarsub on purpose
 "src/georeset_corpus_assessment/card.py" = ["E501"]
 "src/georeset_corpus_assessment/comparison.py" = ["E501"]
+"src/georeset_corpus_assessment/translated_card.py" = ["E501"]
 
 # --- Type checking ----------------------------------------------------------
 

@@ -34,7 +34,7 @@ def test_view_parses_the_site_snapshot() -> None:
         "queue": [1],
         "claimed": {"7": [2]},
         "outbox": [3],
-        "jobs": {"7": {"name": "gr-w-gres", "state": "Running"}},
+        "jobs": {"7": {"name": "gr-w-gres.gr-eval", "state": "Running"}},
     }
     runner = FakeRunner({"snapshot": json.dumps(snapshot)})
     found = Grid(runner).view("nancy")
@@ -50,7 +50,7 @@ def test_submit_reports_success_and_refusal() -> None:
     assert Grid(accepted).submit("rennes", "abacus27")
     command = accepted.commands[0][2]
     assert "-q abaca" in command
-    assert "gr-w-abacus27" in command
+    assert "gr-w-abacus27.gr-eval" in command
     assert "cluster=" in command
     assert not Grid(FakeRunner({"oarsub": "error"})).submit("rennes", "abacus27")
     assert not Grid(FakeRunner(fail=True)).submit("rennes", "abacus27")

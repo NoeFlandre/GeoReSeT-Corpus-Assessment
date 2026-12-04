@@ -120,13 +120,18 @@ class VllmEncoder:  # pragma: no cover
     """The corpus's embedding model through vLLM, from a local copy."""
 
     def __init__(self, model_dir: Path, max_tokens: int = MAX_TOKENS) -> None:
-        """Load the model once; texts are cut at ``max_tokens``."""
+        """Load the model once; texts are cut at ``max_tokens``.
+
+        GPUs without bfloat16 (before Ampere) run it in float32, as the corpus did.
+        """
+        import torch  # noqa: PLC0415  # ty: ignore[import-not-found]
         from vllm import LLM  # noqa: PLC0415  # ty: ignore[import-not-found]
 
+        bf16 = torch.cuda.is_bf16_supported(including_emulation=False)
         self._llm = LLM(
             model=str(model_dir),
             runner="pooling",
-            dtype="bfloat16",
+            dtype="bfloat16" if bf16 else "float32",
             max_model_len=max_tokens,
             seed=0,
         )

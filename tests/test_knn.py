@@ -1,3 +1,5 @@
+import hashlib
+
 import h3
 import numpy as np
 import polars as pl
@@ -11,7 +13,9 @@ from georeset_corpus_assessment.knn import (
     predict,
     run_knn,
     score_knn,
+    score_languages,
     split,
+    text_keys,
     vectors_by_key,
     vote,
 )
@@ -168,7 +172,28 @@ def test_run_knn_splits_searches_votes_and_reports(legend: Legend) -> None:
 
 
 def test_vectors_by_key_gives_each_sentence_its_text_vector() -> None:
-    keys = pl.DataFrame({"id": ["a", "b", "c"], "text_sha256": ["k1", "k1", "k2"]})
-    stored = pl.DataFrame({"text_sha256": ["k1", "k1"], "vector": [[1.0], [1.0]]})
-    found = vectors_by_key(keys, stored)
+    texts = pl.DataFrame({"id": ["a", "b", "c"], "text": ["x", "x", "y"]})
+    key = hashlib.sha256(b"x").hexdigest()
+    stored = pl.DataFrame({"key": [key, key], "vector": [[1.0], [1.0]]})
+    found = vectors_by_key(text_keys(texts), stored)
     assert found.sort("id")["id"].to_list() == ["a", "b"]
+
+
+def test_score_languages_scores_each_k_per_source_language(legend: Legend) -> None:
+    predictions = pl.DataFrame(
+        {
+            "id": ["a", "b", "a", "b"],
+            "k": [1, 1, 5, 5],
+            "gold_identifiers": [["URBAN"], ["MA211"]] * 2,
+            "predicted": [["URBAN"], ["URBAN"], ["URBAN"], ["MA211"]],
+        }
+    )
+    test = pl.DataFrame({"id": ["a", "b"], "language": ["fra_Latn", "deu_Latn"]})
+    scores = score_languages(predictions, test, legend, ["fra_Latn", "deu_Latn"])
+    level_one = scores.filter(pl.col("level") == 1)
+    assert level_one.select("k", "language", "micro_f1").rows() == [
+        (1, "fra_Latn", 1.0),
+        (1, "deu_Latn", 0.0),
+        (5, "fra_Latn", 1.0),
+        (5, "deu_Latn", 1.0),
+    ]
