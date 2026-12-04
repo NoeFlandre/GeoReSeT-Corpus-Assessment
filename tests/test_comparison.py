@@ -6,7 +6,12 @@ import polars as pl
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import breakdown
-from georeset_corpus_assessment.comparison import Variant, render_comparison
+from georeset_corpus_assessment.comparison import (
+    Variant,
+    pool_landscape_section,
+    render_comparison,
+    splice_section,
+)
 from georeset_corpus_assessment.landscape import landscape
 from georeset_corpus_assessment.legend import Legend
 from georeset_corpus_assessment.publish import HERO
@@ -421,25 +426,54 @@ def landscaped(legend: Legend) -> Variant:
     )
 
 
-def test_photo_scores_are_given_per_landscape_third(legend: Legend) -> None:
+def test_root_card_gives_the_landscape_chart_and_one_line(legend: Legend) -> None:
     text = render_comparison([landscaped(legend)])
 
     assert "### Scores by landscape score" in text
     assert "google/siglip2-base-patch16-224" in text
-    assert "![" in text
+    # s2 has the lowest score and is a miss; s0 has the highest and is a hit.
+    assert "moves by +1.000 to +1.000 across the 1 photo pools" in text
     assert "(assets/landscape.png)" in text
+    assert "| Third |" not in text
+
+
+def test_a_photo_card_gives_its_scores_and_class_mix_per_third(
+    legend: Legend,
+) -> None:
+    pool = landscaped(legend)
+    assert pool.landscape is not None
+
+    section = pool_landscape_section(pool, pool.landscape)
+
+    assert section.startswith("## Landscape score\n")
+    assert "not reweighted" in section
     assert (
-        "| Pool | Third | Landscape scores | Photos | Micro F1 | Macro F1 "
+        "| Third | Landscape scores | Photos | Micro F1 | Macro F1 "
         "| Gold classes | Neighbour photos | Neighbour micro F1 "
         "| Neighbour macro F1 |"
-    ) in text
-    # s2 has the lowest score and is a miss; s0 has the highest and is a hit.
-    assert (
-        "| Gemma 4 E4B-it captions | bottom | 1.0e-01 to 1.0e-01 | 1 † "
-        "| _0.000 [0.000, 0.000]_ |"
-    ) in text
-    assert "|  | top | 9.0e-01 to 9.0e-01 | 1 † | _1.000 [1.000, 1.000]_ |" in text
-    assert "not reweighted" in text
+    ) in section
+    assert "| bottom | 1.0e-01 to 1.0e-01 | 1 † | _0.000 [0.000, 0.000]_ |" in section
+    assert "| top | 9.0e-01 to 9.0e-01 | 1 † | _1.000 [1.000, 1.000]_ |" in section
+
+
+def test_a_photo_card_without_neighbours_leaves_their_columns_empty(
+    legend: Legend,
+) -> None:
+    pool = replace(landscaped(legend), knn=None)
+    assert pool.landscape is not None
+
+    assert "| - | - | - |" in pool_landscape_section(pool, pool.landscape)
+
+
+def test_a_section_is_spliced_before_any_anchor() -> None:
+    card = "# Card\n\n## Results\n\nx\n\n## Files\n\ny\n"
+
+    spliced = splice_section(card, "## Landscape score\n\nz\n\n", "Files")
+
+    assert spliced.index("## Landscape score") < spliced.index("## Files")
+    assert splice_section(spliced, "## Landscape score\n\nw\n\n", "Files") == (
+        spliced.replace("z", "w")
+    )
 
 
 def test_landscape_tables_are_dataset_configs(legend: Legend) -> None:

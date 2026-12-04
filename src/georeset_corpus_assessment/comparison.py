@@ -390,35 +390,73 @@ THIRDS = ("bottom", "middle", "top")
 
 
 def landscape_section(pools: list[Variant]) -> str:
-    """Return the photo scores per landscape-score third, or nothing.
+    """Return the chart of photo scores per landscape-score tenth, or nothing.
 
-    Only photo pools whose tables are computed are shown.
+    One line gives the gap between the top and the bottom third; each photo pool's
+    own card has the table, with each third's class mix.
     """
-    groups = _evals([pool for pool in pools if pool.landscape is not None])
-    if not groups:
+    shown = [pool.landscape for pool in pools if pool.landscape is not None]
+    if not shown:
         return ""
+    gaps = [_third_gap(tables) for tables in shown]
     return f"""
 ### Scores by landscape score
 
-Does a caption say more about the land when its photo shows the land? Every photo has a landscape score from [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}), as published with the [photos](https://huggingface.co/datasets/{settings.PHOTO_DATASET}): high for open views of the land, low for close-ups, people, text and maps. Each eval's sample is ranked by that score and cut into thirds of equal size, and each third is scored on its own, as a slice of the runs above. The thirds are not reweighted to one class mix: `Gold classes` gives each third's most frequent level-1 classes, so a gap between thirds can come from easier classes as well as from better captions. Nearest neighbours are at the k of the table above, on their own test photos. † marks a slice of fewer than {SMALL_SLICE} photos. The chart gives micro F1 per tenth of the sample; every level, k and tenth is in each folder's `{LANDSCAPE_SCORES}`, and every class of every part in `{LANDSCAPE_GOLD}`.
+Does a caption say more about the land when its photo shows the land? Photos are ranked by their [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}) landscape score: from the third with the lowest scores to the third with the highest, language-model micro F1 at level 1 moves by {min(gaps):+.3f} to {max(gaps):+.3f} across the {len(shown)} photo pools. The thirds are not reweighted, and their classes differ (more built-up land at the bottom, more vegetation at the top): each photo folder's card gives the table and each third's class mix.
 
 ![Micro F1 at level 1 of each tenth of the photos, from the lowest landscape scores to the highest, per eval, captioner and method.]({LANDSCAPE_FIGURE})
-
-{_per_eval(groups, landscape_table)}
 """
 
 
-def landscape_table(pools: list[Variant]) -> str:
-    """Return each photo pool's level-1 scores per landscape third."""
+def _third_gap(tables: Landscape) -> float:
+    """Return the model's level-1 micro F1 in the top third minus the bottom one."""
+    thirds = _thirds(tables).filter(pl.col("method") == "model").sort("bin")
+    return thirds["micro_f1"][-1] - thirds["micro_f1"][0]
+
+
+def _thirds(tables: Landscape) -> pl.DataFrame:
+    return tables.scores.filter(pl.col("binning") == "tercile", pl.col("level") == 1)
+
+
+def pool_landscape_section(pool: Variant, tables: Landscape) -> str:
+    """Return a photo pool's own section: its scores and class mix per third."""
+    return f"""## Landscape score
+
+Each photo has a landscape score from [`{SCORE_MODEL}`](https://huggingface.co/{SCORE_MODEL}), as published with the [photos](https://huggingface.co/datasets/{settings.PHOTO_DATASET}): high for open views of the land, low for close-ups, people, text and maps. The sample is ranked by that score and cut into thirds of equal size, each scored on its own (micro and macro F1 at level 1, 95% intervals). The thirds are not reweighted to one class mix: `Gold classes` gives each third's most frequent classes, so a gap between thirds can come from easier classes as well as from better captions. Nearest neighbours are at the k with the best micro F1, on their own test photos. Every level, k and tenth is in `{LANDSCAPE_SCORES}`, every class of every part in `{LANDSCAPE_GOLD}`.
+
+{_third_table(pool, tables)}
+
+"""
+
+
+def _third_table(pool: Variant, tables: Landscape) -> str:
+    gold = tables.gold.filter(
+        pl.col("binning") == "tercile",
+        pl.col("sample") == "model",
+        pl.col("level") == 1,
+    )
+    thirds = _thirds(tables)
+    knn = (
+        thirds.filter(
+            pl.col("method") == "knn", pl.col("k") == best_k(pool.knn.metrics)
+        )
+        if pool.knn is not None
+        else thirds.clear()
+    )
     rows = [
-        row
-        for pool in pools
-        if pool.landscape is not None
-        for row in _third_rows(pool, pool.landscape)
+        [
+            THIRDS[row["bin"] - 1],
+            f"{row['score_low']:.1e} to {row['score_high']:.1e}",
+            *_slice(row),
+            _gold_mix(gold.filter(pl.col("bin") == row["bin"])),
+            *_slice(
+                next(iter(knn.filter(pl.col("bin") == row["bin"]).to_dicts()), None)
+            ),
+        ]
+        for row in thirds.filter(pl.col("method") == "model").to_dicts()
     ]
     return markdown_table(
         [
-            "Pool",
             "Third",
             "Landscape scores",
             "Photos",
@@ -431,37 +469,6 @@ def landscape_table(pools: list[Variant]) -> str:
         ],
         rows,
     )
-
-
-def _third_rows(pool: Variant, tables: Landscape) -> list[list[str]]:
-    thirds = tables.scores.filter(pl.col("binning") == "tercile", pl.col("level") == 1)
-    gold = tables.gold.filter(
-        pl.col("binning") == "tercile",
-        pl.col("sample") == "model",
-        pl.col("level") == 1,
-    )
-    knn = (
-        thirds.filter(
-            pl.col("method") == "knn", pl.col("k") == best_k(pool.knn.metrics)
-        )
-        if pool.knn is not None
-        else thirds.clear()
-    )
-    return [
-        [
-            _pool_name(pool) if index == 0 else "",
-            THIRDS[row["bin"] - 1],
-            f"{row['score_low']:.1e} to {row['score_high']:.1e}",
-            *_slice(row),
-            _gold_mix(gold.filter(pl.col("bin") == row["bin"])),
-            *_slice(
-                next(iter(knn.filter(pl.col("bin") == row["bin"]).to_dicts()), None)
-            ),
-        ]
-        for index, row in enumerate(
-            thirds.filter(pl.col("method") == "model").to_dicts()
-        )
-    ]
 
 
 def _per_eval(
@@ -659,15 +666,15 @@ def splice_quality(readme: str, section: str) -> str:
     return splice_section(kept, section)
 
 
-def splice_section(readme: str, section: str) -> str:
-    """Return a published root card with ``section`` placed before its maps.
+def splice_section(readme: str, section: str, anchor: str = "Maps") -> str:
+    """Return a published card with ``section`` placed before its ``anchor`` section.
 
-    The maps section ends every root card, so it is the anchor. An earlier copy
-    of the section (same ``## `` heading) is replaced. Every other section of the
-    card is kept as it is.
+    The maps section ends every root card, so it is the default anchor. An earlier
+    copy of the section (same ``## `` heading) is replaced. Every other section of
+    the card is kept as it is.
     """
-    if "\n## Maps\n" not in readme:
-        message = "the card has no Maps section to splice before"
+    if f"\n## {anchor}\n" not in readme:
+        message = f"the card has no {anchor} section to splice before"
         raise ValueError(message)
     heading = section.splitlines()[0]
     without_old = re.sub(
@@ -676,7 +683,7 @@ def splice_section(readme: str, section: str) -> str:
         readme,
         flags=re.DOTALL | re.MULTILINE,
     )
-    return without_old.replace("\n## Maps\n", f"\n{section}## Maps\n", 1)
+    return without_old.replace(f"\n## {anchor}\n", f"\n{section}## {anchor}\n", 1)
 
 
 def pending_section(pending: Sequence[str]) -> str:

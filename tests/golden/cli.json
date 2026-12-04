@@ -228,6 +228,21 @@
     "type": "Path"
    }
   },
+  "landscape-cards": {
+   "handler": "_landscape_cards",
+   "help": "Add the landscape-score section to the photo cards, one commit",
+   "snapshot": {
+    "choices": null,
+    "default": "None",
+    "flags": [
+     "--snapshot"
+    ],
+    "help": null,
+    "nargs": null,
+    "required": true,
+    "type": "Path"
+   }
+  },
   "photo-root": {
    "captioner": {
     "choices": [

@@ -115,3 +115,13 @@ def test_finalize_writes_the_card_the_root_card_reads(
     level_one = variant.breakdown.by_source.filter(pl.col("level") == 1)
     assert level_one["texts"].sum() == 1000
     check_golden(f"variant_{name}.txt", f"{described}\n{variant.prefix}\n")
+
+
+def test_uploads_are_placed_at_their_path_in_the_dataset(tmp_path: Path) -> None:
+    path = tmp_path / "eunis" / "photos" / "gemma" / "landscape" / "metrics.parquet"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"table")
+
+    (upload,) = cli._uploads([path], tmp_path)  # noqa: SLF001
+
+    assert upload.path_in_repo == "eunis/photos/gemma/landscape/metrics.parquet"
