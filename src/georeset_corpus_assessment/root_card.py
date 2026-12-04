@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import polars as pl
-from huggingface_hub import HfApi, snapshot_download
+from huggingface_hub import CommitOperationAdd, HfApi, snapshot_download
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import BY_SOURCE, GOLD_LABELS, read_breakdown
@@ -140,6 +140,15 @@ def _names(pattern: re.Pattern[str], text: str) -> set[str]:
 def _others(pattern: re.Pattern[str], text: str, known: set[str]) -> list[str]:
     """Return the blocks of ``text`` whose names are not in ``known``."""
     return [match[0] for match in pattern.finditer(text) if match[1] not in known]
+
+
+def card_operations(card: str) -> list[CommitOperationAdd]:
+    """Return the card commit: the README and the hero image it shows, in one commit."""
+    hero = Path(__file__).parent / "assets" / "pipeline.png"
+    return [
+        CommitOperationAdd("README.md", card.encode("utf-8")),
+        CommitOperationAdd("assets/pipeline.png", str(hero)),
+    ]
 
 
 def publish_root_card(pending: Sequence[str]) -> str:  # pragma: no cover
