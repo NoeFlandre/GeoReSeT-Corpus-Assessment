@@ -30,10 +30,11 @@ from georeset_corpus_assessment.card import (
 )
 from georeset_corpus_assessment.comparison import (
     Variant,
+    place_section,
     pool_landscape_section,
+    pool_shared_section,
     render_comparison,
     source_revision_of,
-    splice_section,
 )
 from georeset_corpus_assessment.hub import with_backoff
 from georeset_corpus_assessment.landscape import (
@@ -49,6 +50,7 @@ from georeset_corpus_assessment.publish import (
     comparison_operations,
 )
 from georeset_corpus_assessment.scoring import Summary
+from georeset_corpus_assessment.shared import SHARED_SCORES, read_shared
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -93,6 +95,7 @@ SMALL_FILES = [
     f"*/{LANGUAGES}",
     f"*/{LANDSCAPE_SCORES}",
     f"*/{LANDSCAPE_GOLD}",
+    f"*/{SHARED_SCORES}",
 ]
 # Sections of the earlier, longer root card: a refresh drops them, not keeps them.
 RETIRED = (
@@ -108,6 +111,8 @@ RETIRED = (
 )
 _TITLE = re.compile(r"^# GeoReSeT Corpus Assessment: .*$", re.MULTILINE)
 _SOURCE = re.compile(r"^(- \*\*Source:\*\* .*revision `)[0-9a-f]{7}(`)", re.MULTILINE)
+# The section of a folder card that the added sections go before.
+FILES = "Files"
 _SECTION = re.compile(r"^## ([^\n]+)\n.*?(?=^## |\Z)", re.DOTALL | re.MULTILINE)
 _CONFIG = re.compile(r"^- config_name: (\S+)\n(?:  .*\n)*", re.MULTILINE)
 _CONFIGS = "configs:\n"
@@ -141,6 +146,7 @@ def hub_variant(folder: Path, name: str | None = None) -> Variant:
         breakdown=read_breakdown(folder),
         source_revision=record.get("source_revision", ""),
         landscape=read_landscape(folder),
+        shared=read_shared(folder),
     )
 
 
@@ -151,18 +157,20 @@ def folder_card(pool: Variant, folder: Path, live: str) -> str:
     neighbours. A EUNIS sentence card needs the run's legend and counts, which the
     Hub does not keep, so only its title is brought in line.
     """
+    return _with_sections(pool, _card(pool, folder, live))
+
+
+def _card(pool: Variant, folder: Path, live: str) -> str:
+    """Return a folder's card as the eval writes it, before any added section."""
     if pool.unit == "photo":
-        return _with_landscape(
-            pool,
-            render_photo_card(
-                pool.metrics,
-                pool.summary,
-                pool.pool,
-                pool.captioner,
-                source_revision_of(pool),
-                task=pool.task,
-                knn=pool.knn,
-            ),
+        return render_photo_card(
+            pool.metrics,
+            pool.summary,
+            pool.pool,
+            pool.captioner,
+            source_revision_of(pool),
+            task=pool.task,
+            knn=pool.knn,
         )
     if pool.task == "worldcover":
         return render_worldcover_card(
@@ -180,11 +188,16 @@ def folder_card(pool: Variant, folder: Path, live: str) -> str:
     return _retitled(pool, live)
 
 
-def _with_landscape(pool: Variant, card: str) -> str:
-    """Return a photo card with its landscape-score section, once it is computed."""
-    if pool.landscape is None:
-        return card
-    return splice_section(card, pool_landscape_section(pool, pool.landscape), "Files")
+def _with_sections(pool: Variant, card: str) -> str:
+    """Return a card with the sections of the slices computed for its pool.
+
+    Each goes before the card's file list, or at its end when it has none.
+    """
+    if pool.landscape is not None:
+        card = place_section(card, pool_landscape_section(pool, pool.landscape), FILES)
+    if pool.shared is not None:
+        card = place_section(card, pool_shared_section(pool, pool.shared), FILES)
+    return card
 
 
 def _languages(folder: Path) -> pl.DataFrame | None:

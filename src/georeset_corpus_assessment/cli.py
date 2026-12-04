@@ -22,6 +22,8 @@
   published pools that lack them, from their own answers, in one commit (CPU job).
 - ``landscape``: score the photo evals per landscape-score bin, draw their chart and
   publish both, in one commit (CPU job).
+- ``shared``: score each LFM and Gemma sentence pool again on the sentences both
+  samples hold, and publish the scores, in one commit (CPU job).
 - ``quality score``: sample one dataset and score it with GlotLID (CPU job).
 - ``quality report``: summary table and boxplots of the scores (CPU job).
 """
@@ -151,6 +153,7 @@ from georeset_corpus_assessment.root_card import (
 from georeset_corpus_assessment.sampling import matched_order, round_robin
 from georeset_corpus_assessment.scoring import Summary, top_languages
 from georeset_corpus_assessment.search import GpuNearest
+from georeset_corpus_assessment.shared import shared_ids, shared_scores, write_shared
 from georeset_corpus_assessment.translated_card import (
     configs,
     splice,
@@ -387,6 +390,14 @@ def _add_publish_commands(commands: argparse._SubParsersAction) -> None:
     landscaped.add_argument(
         "--scores", type=Path, required=True, help="Local copy of the photo scores"
     )
+    shared = _command(
+        commands,
+        "shared",
+        "Score LFM and Gemma pools on their shared sentences, one commit",
+        _shared,
+        root=False,
+    )
+    shared.add_argument("--snapshot", type=Path, required=True)
     rescored = _command(
         commands,
         "rescore",
@@ -1274,6 +1285,54 @@ def _write_landscapes(
         tables = landscape(model, knn_answers, scores, legend)
         written += write_landscape(folder, tables)
     return written
+
+
+# The (LFM, Gemma) folders of each eval and kind of sentence.
+SENTENCE_PAIRS = tuple(
+    (f"{name}", f"{name.removesuffix('/lfm')}/gemma")
+    for name in ROOT_POOLS
+    if "/sentences/" in name and name.endswith("/lfm")
+)
+
+
+# The published files of a sentence pool that its shared scores are read from.
+SHARED_INPUTS = ("summary.json", PREDICTIONS, f"{KNN_DIR}/{PREDICTIONS}")
+
+
+def _shared(args: argparse.Namespace) -> None:  # pragma: no cover
+    # One download of the sentence answers, then one commit.
+    head = _snapshot(
+        args.snapshot,
+        [f"*/sentences/*/{path}" for path in SHARED_INPUTS],
+    )
+    legends = _legends(args.snapshot)
+    written = [
+        path
+        for pair in SENTENCE_PAIRS
+        for path in _write_shared_pair([args.snapshot / name for name in pair], legends)
+    ]
+    _commit(
+        _uploads(written, args.snapshot),
+        "Score each LFM and Gemma pool on the sentences both samples hold",
+        parent=head,
+    )
+
+
+def _write_shared_pair(
+    folders: list[Path], legends: dict[str, Legend]
+) -> list[Path]:  # pragma: no cover
+    """Score both pools of a pair on their shared sentences; write into each."""
+    answers = [
+        read_answers(folder / PREDICTIONS, folder / KNN_DIR / PREDICTIONS)
+        for folder in folders
+    ]
+    ids = shared_ids(answers[0][0]["id"], answers[1][0]["id"])
+    legend = legends[_published_record(folders[0]).task]
+    print(f"{folders[0].parent}: {ids.len():,} shared sentences")  # noqa: T201
+    return [
+        write_shared(folder, shared_scores(model, knn, ids, legend))
+        for folder, (model, knn) in zip(folders, answers, strict=True)
+    ]
 
 
 def _photo_scores(folder: Path, snapshot: Path) -> pl.DataFrame:  # pragma: no cover

@@ -81,6 +81,14 @@ on abaca too (`scripts/g5k/check.sh`).
    `refresh-card` adds the chart and a one-line takeaway to the root card, and a
    "Landscape score" section (each third's scores and class mix) to each photo
    pool's card.
+   `georeset-assess shared --snapshot <dir>` scores each LFM and Gemma sentence
+   pool of an eval and kind (`yes`, `no`, translated, matched) again on the
+   sentences both samples hold: each round's pool gives it its own sample, so
+   only about two thirds to three quarters of the sentences are in both. The
+   published scores stay on the whole samples; each folder gets
+   `shared/metrics.parquet` (as `by_source.parquet`, for the shared sentences, model
+   and neighbours at every k), in one commit. `refresh-card` then adds a folded
+   table to the root card and a section to each folder card.
 6. **Maps** (`georeset-assess redraw-maps --snapshot <dir> [--shapes <folder>=<root> ...]`):
    every map of every folder is drawn by one function (`worldmap.plot`), in one
    design: a dark plate carrée frame with the 2:1 shape of the world, the title
