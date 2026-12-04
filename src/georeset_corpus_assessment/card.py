@@ -683,6 +683,7 @@ def render(  # noqa: PLR0913
     landuse: str = "yes",
     labelling_round: str = settings.DEFAULT_ROUND,
     sentences: str = "original",
+    source_revision: str = settings.SOURCE_DATASET_REVISION,
     languages: pl.DataFrame | None = None,
 ) -> str:
     """Return the full README of one land-use pool's results."""
@@ -720,7 +721,7 @@ How much does a sentence about a place tell about the habitat there? Three exper
 
 ## Sentences
 
-- **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(settings.SOURCE_DATASET_REVISION)}`.
+- **Source:** [{settings.SOURCE_DATASET}](https://huggingface.co/datasets/{settings.SOURCE_DATASET}), revision `{_short(source_revision)}`.
 - **Kept:** {kept}, {KEPT[landuse]}, and linked to exactly one polygon that has an EUNIS label: {pool:,} sentences.
 - **Sample:** each sentence gets its H3 cell (resolution 5, about 250 km²). Cells take turns: one sentence from every cell, then a second from every cell, and so on, in a fixed random order (seed {settings.SEED}). The first {summary.sentences:,} sentences are kept. Any first part of this order is spread evenly over the map, so the first 1,000 or 10,000 rows are fair smaller samples.
 
