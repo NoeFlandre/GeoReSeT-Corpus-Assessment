@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
+from importlib.resources import files
 from typing import TYPE_CHECKING
 
 import polars as pl
@@ -54,7 +55,10 @@ SUMMARY = "summary.json"
 KNN_DIR = "knn"
 PLACES_DIR = "knn_places"
 EXTRAS = (PREDICTIONS, "metrics.parquet", LANGUAGES, "README.md", SUMMARY, MAP)
-KEPT_AT_ROOT = ("README.md", ".gitattributes")
+# The hand-drawn eval at the top of the root card: drawn by tools/hero, shipped in
+# the package, and committed with the card at the same path.
+HERO = "assets/pipeline.png"
+KEPT_AT_ROOT = ("README.md", ".gitattributes", HERO)
 EUNIS_FOLDER = "eunis/"
 WORLDCOVER_FOLDER = "worldcover/"
 QUALITY_FOLDER = "quality/"
@@ -289,8 +293,11 @@ def _is_legacy(path: str) -> bool:
 
 
 def comparison_operations(readme: str) -> list[CommitOperationAdd]:
-    """Return the root README, the comparison card of the two pools."""
-    return [CommitOperationAdd("README.md", readme.encode("utf-8"))]
+    """Return the root README, the comparison card, and the image at its top."""
+    return [
+        CommitOperationAdd("README.md", readme.encode("utf-8")),
+        CommitOperationAdd(HERO, files(__package__).joinpath(HERO).read_bytes()),
+    ]
 
 
 def quality_operations(report: Path) -> list[CommitOperationAdd]:

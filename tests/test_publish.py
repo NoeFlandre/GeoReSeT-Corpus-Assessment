@@ -7,6 +7,7 @@ import h3
 import polars as pl
 
 from georeset_corpus_assessment.publish import (
+    HERO,
     comparison_operations,
     legacy_deletions,
     operations,
@@ -45,13 +46,14 @@ def test_operations_put_every_upload_under_the_variant_folder(tmp_path: Path) ->
     ]
 
 
-def test_legacy_deletions_clear_the_root_except_the_comparison_card() -> None:
+def test_legacy_deletions_clear_the_root_except_the_card_and_its_image() -> None:
     paths = [
         "README.md",
         ".gitattributes",
         "metrics.parquet",
         "data/item-00000.parquet",
         "assets/worldmap.png",
+        HERO,
         "eunis/sentences/yes/lfm/README.md",
     ]
 
@@ -64,10 +66,12 @@ def test_legacy_deletions_clear_the_root_except_the_comparison_card() -> None:
     ]
 
 
-def test_comparison_operations_write_the_root_readme() -> None:
-    (op,) = comparison_operations("# card")
-    assert op.path_in_repo == "README.md"
-    assert op.path_or_fileobj == b"# card"
+def test_comparison_operations_write_the_root_readme_and_its_image() -> None:
+    card, hero = comparison_operations("# card")
+    assert (card.path_in_repo, card.path_or_fileobj) == ("README.md", b"# card")
+    assert hero.path_in_repo == HERO
+    assert isinstance(hero.path_or_fileobj, bytes)
+    assert hero.path_or_fileobj.startswith(b"\x89PNG\r\n")
 
 
 def _published_folder(snapshot: Path, name: str, unit: str) -> Path:

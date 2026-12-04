@@ -4,7 +4,7 @@
 published, this module rebuilds it from the Hub alone: it reads each pool's small
 files (summary, metrics, nearest-neighbour scores, per-source and gold tables),
 re-renders the card, and keeps what other runs spliced in, such as the text quality
-section, untouched.
+section, untouched. The image at the top of the card is committed with it.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import polars as pl
-from huggingface_hub import CommitOperationAdd, HfApi, snapshot_download
+from huggingface_hub import HfApi, snapshot_download
 
 from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import BY_SOURCE, GOLD_LABELS, read_breakdown
@@ -28,6 +28,7 @@ from georeset_corpus_assessment.publish import (
     PLACES_DIR,
     POLYGON_MAP,
     SUMMARY,
+    comparison_operations,
 )
 from georeset_corpus_assessment.scoring import Summary
 
@@ -171,7 +172,7 @@ def publish_root_card(pending: Sequence[str]) -> str:  # pragma: no cover
     info = api.create_commit(
         settings.RESULTS_DATASET,
         repo_type="dataset",
-        operations=[CommitOperationAdd("README.md", card.encode("utf-8"))],
+        operations=comparison_operations(card),
         commit_message="Refresh the root card from the published pools",
         parent_commit=head,
     )

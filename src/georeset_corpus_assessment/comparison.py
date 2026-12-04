@@ -35,6 +35,7 @@ from georeset_corpus_assessment.knn import KS, SPLIT_RESOLUTION, TEST_SHARE, VOT
 from georeset_corpus_assessment.photos import CAPTIONERS
 from georeset_corpus_assessment.prompt import PROMPT_VERSION, WORLDCOVER_VERSION
 from georeset_corpus_assessment.publish import (
+    HERO,
     KNN_DIR,
     KNN_MAP,
     MAP,
@@ -132,6 +133,8 @@ def render_comparison(
     added = "".join(f"\n{section.strip()}\n" for section in extras)
     body = f"""
 # GeoReSeT Corpus Assessment
+
+![The eval: corpus sentences and photo captions go to a predictor (LLM or nearest neighbours) and to the land-cover map at their place (EUNIS or WorldCover); F1 with 95% intervals compares the two, per source, place, label and language.]({HERO})
 
 > Can a language model tell what the land looks like from one sentence, or one photo caption, about a place? {texts:,} graded answers from {len(pools)} runs, scored against two land-cover maps.
 
