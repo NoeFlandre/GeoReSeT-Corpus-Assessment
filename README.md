@@ -1,5 +1,11 @@
 # GeoReSeT Corpus Assessment
 
+[![CI](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-Corpus-Assessment?color=blue)](LICENSE)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
+[![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--Corpus--Assessment-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)
+[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
+
 Measures how much the [GeoReSeT corpus](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) says about the
 places it describes. An LLM (Qwen3.5-9B) reads one sentence and names the EUNIS habitat classes of the polygon the
 sentence is about; its answers are scored against the EUNIS map at three levels of the hierarchy, on samples of
@@ -29,6 +35,8 @@ make hero    # redraw the eval pipeline at the top of the card (Node; see tools/
 ```
 
 Quality requirements and thresholds are in [docs/code-quality.md](docs/code-quality.md).
+
+How to report a problem, set up and send a pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Part of GeoReSeT
 
