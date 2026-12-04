@@ -8,6 +8,7 @@ from georeset_corpus_assessment import settings
 from georeset_corpus_assessment.breakdown import breakdown
 from georeset_corpus_assessment.comparison import Variant, render_comparison
 from georeset_corpus_assessment.legend import Legend
+from georeset_corpus_assessment.publish import HERO
 from georeset_corpus_assessment.scoring import score_prefixes, summarize
 from support import knn_results, make_results, place_results
 
@@ -149,6 +150,13 @@ def test_card_opens_with_a_summary_and_a_table_of_contents(legend: Legend) -> No
     assert "## Table of contents" in text
     assert "- [How to use it](#how-to-use-it)" in text
     assert text.index("## What is it?") < text.index("## Results")
+
+
+def test_card_shows_the_pipeline_right_under_its_title(legend: Legend) -> None:
+    text = render_comparison([make_variant(legend, "yes", 10)])
+    title = "# GeoReSeT Corpus Assessment\n\n"
+    assert text[text.index(title) + len(title) :].startswith("![The eval: ")
+    assert f"]({HERO})\n" in text
 
 
 def test_no_relevance_table_without_both_pools(legend: Legend) -> None:

@@ -25,6 +25,7 @@ The model runs on GPU nodes of Grid'5000 (`uv sync --extra gpu`); see [docs/eval
 ```bash
 make sync    # install dependencies
 make check   # ruff, pylint duplicates, vulture, ty, pytest at 100% coverage, CRAP < 6, docs
+make hero    # redraw the eval pipeline at the top of the card (Node; see tools/hero)
 ```
 
 Quality requirements and thresholds are in [docs/code-quality.md](docs/code-quality.md).

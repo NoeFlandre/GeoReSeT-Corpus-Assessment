@@ -87,6 +87,8 @@ configs:
 
 # GeoReSeT Corpus Assessment
 
+![The eval: corpus sentences and photo captions go to a predictor (LLM or nearest neighbours) and to the land-cover map at their place (EUNIS or WorldCover); F1 with 95% intervals compares the two, per source, place, label and language.](assets/pipeline.png)
+
 > Can a language model tell what the land looks like from one sentence, or one photo caption, about a place? 18 graded answers from 6 runs, scored against two land-cover maps.
 
 ## Table of contents

@@ -1,4 +1,4 @@
-.PHONY: sync format lint typecheck dead-code duplicates test crap docs mutate check
+.PHONY: sync format lint typecheck dead-code duplicates test crap docs mutate check hero
 
 sync:
 	uv sync
@@ -35,3 +35,6 @@ mutate:
 	uv run mutmut run
 
 check: lint typecheck crap docs
+
+hero:
+	cd tools/hero && npm ci && npm test && npm run build
