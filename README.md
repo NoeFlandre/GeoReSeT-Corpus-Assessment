@@ -4,6 +4,8 @@
 [![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-Corpus-Assessment?color=blue)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
 [![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--Corpus--Assessment-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)
+[![Docs](https://img.shields.io/badge/docs-online-blue)](https://noeflandre.github.io/GeoReSeT-Corpus-Assessment/)
+[![Coverage 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment/actions/workflows/ci.yml?query=branch%3Amain)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
 Measures how much the [GeoReSeT corpus](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) says about the
